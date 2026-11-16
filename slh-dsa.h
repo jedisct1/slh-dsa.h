@@ -37,6 +37,26 @@ extern "C" {
 #        define SLHDSA_INLINE static
 #    endif
 
+#    define SLHDSA_N              16U
+#    define SLHDSA_D              7U
+#    define SLHDSA_XMSS_HEIGHT    9U
+#    define SLHDSA_XMSS_LEAF_MASK 0x1ffU
+#    define SLHDSA_FORS_TREES     14U
+#    define SLHDSA_FORS_HEIGHT    12U
+#    define SLHDSA_WOTS_CHAINS    35U
+#    define SLHDSA_WOTS_MAX_DIGIT 15U
+#    define SLHDSA_ADRS_BYTES     22U
+#    define SLHDSA_FORS_SIGBYTES  ((1U + SLHDSA_FORS_HEIGHT) * SLHDSA_N)
+#    define SLHDSA_XMSS_SIGBYTES  ((SLHDSA_WOTS_CHAINS + SLHDSA_XMSS_HEIGHT) * SLHDSA_N)
+
+#    define SLHDSA_ADRS_WOTS_HASH  0U
+#    define SLHDSA_ADRS_WOTS_PK    1U
+#    define SLHDSA_ADRS_TREE       2U
+#    define SLHDSA_ADRS_FORS_TREE  3U
+#    define SLHDSA_ADRS_FORS_ROOTS 4U
+#    define SLHDSA_ADRS_WOTS_PRF   5U
+#    define SLHDSA_ADRS_FORS_PRF   6U
+
 SLHDSA_INLINE void
 slhdsa_store32_be(uint8_t dst[4], uint32_t w)
 {
@@ -218,6 +238,33 @@ slhdsa_sha256_final_words(slhdsa_sha256_state *st, uint8_t *out, unsigned int wo
     for (i = 0U; i < words; i++) {
         slhdsa_store32_be(out + i * 4U, st->state[i]);
     }
+}
+
+SLHDSA_INLINE void
+slhdsa_adrs_set_layer_tree(uint8_t adrs[SLHDSA_ADRS_BYTES], uint8_t layer, uint64_t tree)
+{
+    adrs[0] = layer;
+    slhdsa_store64_be(adrs + 1U, tree);
+    memset(adrs + 9U, 0, SLHDSA_ADRS_BYTES - 9U);
+}
+
+SLHDSA_INLINE void
+slhdsa_adrs_init(uint8_t       adrs[SLHDSA_ADRS_BYTES],
+                 const uint8_t base[SLHDSA_ADRS_BYTES],
+                 uint8_t       type,
+                 uint32_t      key_pair)
+{
+    memcpy(adrs, base, SLHDSA_ADRS_BYTES);
+    adrs[9] = type;
+    slhdsa_store32_be(adrs + 10U, key_pair);
+    memset(adrs + 14U, 0, SLHDSA_ADRS_BYTES - 14U);
+}
+
+SLHDSA_INLINE void
+slhdsa_adrs_set_words(uint8_t adrs[SLHDSA_ADRS_BYTES], uint32_t word1, uint32_t word2)
+{
+    slhdsa_store32_be(adrs + 14U, word1);
+    slhdsa_store32_be(adrs + 18U, word2);
 }
 
 #    ifdef __cplusplus
