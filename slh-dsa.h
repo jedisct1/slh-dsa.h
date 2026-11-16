@@ -240,6 +240,44 @@ slhdsa_sha256_final_words(slhdsa_sha256_state *st, uint8_t *out, unsigned int wo
     }
 }
 
+typedef struct slhdsa_ctx {
+    uint8_t pk_seed[SLHDSA_N];
+} slhdsa_ctx;
+
+static void
+slhdsa_ctx_init(slhdsa_ctx *hctx, const uint8_t pk_seed[SLHDSA_N])
+{
+    memcpy(hctx->pk_seed, pk_seed, SLHDSA_N);
+}
+
+SLHDSA_INLINE void
+slhdsa_thash_init(slhdsa_sha256_state *st,
+                  const slhdsa_ctx    *hctx,
+                  const uint8_t        adrs[SLHDSA_ADRS_BYTES])
+{
+    uint8_t block[64];
+
+    memset(block, 0, sizeof block);
+    memcpy(block, hctx->pk_seed, SLHDSA_N);
+    slhdsa_sha256_init(st);
+    slhdsa_sha256_update(st, block, sizeof block);
+    slhdsa_sha256_update(st, adrs, SLHDSA_ADRS_BYTES);
+}
+
+static void
+slhdsa_thash(uint8_t        out[SLHDSA_N],
+             slhdsa_ctx    *hctx,
+             const uint8_t  adrs[SLHDSA_ADRS_BYTES],
+             const uint8_t *in,
+             size_t         inlen)
+{
+    slhdsa_sha256_state st;
+
+    slhdsa_thash_init(&st, hctx, adrs);
+    slhdsa_sha256_update(&st, in, inlen);
+    slhdsa_sha256_final_words(&st, out, 4U);
+}
+
 SLHDSA_INLINE void
 slhdsa_adrs_set_layer_tree(uint8_t adrs[SLHDSA_ADRS_BYTES], uint8_t layer, uint64_t tree)
 {
