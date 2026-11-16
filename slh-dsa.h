@@ -305,6 +305,62 @@ slhdsa_adrs_set_words(uint8_t adrs[SLHDSA_ADRS_BYTES], uint32_t word1, uint32_t 
     slhdsa_store32_be(adrs + 18U, word2);
 }
 
+static void
+slhdsa_prf(uint8_t       secret[SLHDSA_N],
+           slhdsa_ctx   *hctx,
+           const uint8_t sk_seed[SLHDSA_N],
+           const uint8_t base_adrs[SLHDSA_ADRS_BYTES],
+           uint8_t       type,
+           uint32_t      key_pair,
+           uint32_t      word1,
+           uint32_t      word2)
+{
+    uint8_t adrs[SLHDSA_ADRS_BYTES];
+
+    slhdsa_adrs_init(adrs, base_adrs, type, key_pair);
+    slhdsa_adrs_set_words(adrs, word1, word2);
+    slhdsa_thash(secret, hctx, adrs, sk_seed, SLHDSA_N);
+}
+
+static void
+slhdsa_wots_chain(uint8_t       node[SLHDSA_N],
+                  slhdsa_ctx   *hctx,
+                  const uint8_t base_adrs[SLHDSA_ADRS_BYTES],
+                  uint32_t      key_pair,
+                  uint32_t      chain_idx,
+                  uint32_t      steps)
+{
+    uint8_t  adrs[SLHDSA_ADRS_BYTES];
+    uint32_t step;
+
+    slhdsa_adrs_init(adrs, base_adrs, SLHDSA_ADRS_WOTS_HASH, key_pair);
+    for (step = 0U; step < steps; step++) {
+        slhdsa_adrs_set_words(adrs, chain_idx, step);
+        slhdsa_thash(node, hctx, adrs, node, SLHDSA_N);
+    }
+}
+
+static void
+slhdsa_wots_leaf(uint8_t       leaf[SLHDSA_N],
+                 slhdsa_ctx   *hctx,
+                 const uint8_t sk_seed[SLHDSA_N],
+                 const uint8_t base_adrs[SLHDSA_ADRS_BYTES],
+                 uint32_t      key_pair)
+{
+    uint8_t  nodes[SLHDSA_WOTS_CHAINS * SLHDSA_N];
+    uint8_t  adrs[SLHDSA_ADRS_BYTES];
+    uint8_t *node;
+    uint32_t i;
+
+    for (i = 0U; i < SLHDSA_WOTS_CHAINS; i++) {
+        node = nodes + i * SLHDSA_N;
+        slhdsa_prf(node, hctx, sk_seed, base_adrs, SLHDSA_ADRS_WOTS_PRF, key_pair, i, 0U);
+        slhdsa_wots_chain(node, hctx, base_adrs, key_pair, i, SLHDSA_WOTS_MAX_DIGIT);
+    }
+    slhdsa_adrs_init(adrs, base_adrs, SLHDSA_ADRS_WOTS_PK, key_pair);
+    slhdsa_thash(leaf, hctx, adrs, nodes, sizeof nodes);
+}
+
 #    ifdef __cplusplus
 }
 #    endif
