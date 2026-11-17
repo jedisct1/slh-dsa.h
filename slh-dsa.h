@@ -11,11 +11,25 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define slhdsa_PUBLICKEYBYTES 32U
 #define slhdsa_SECRETKEYBYTES 64U
 #define slhdsa_SEEDBYTES      48U
 #define slhdsa_BYTES          7856U
 #define slhdsa_PRIMITIVE      "SLH-DSA-SHA2-128s"
+
+int slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
+                        uint8_t       sk[slhdsa_SECRETKEYBYTES],
+                        const uint8_t seed[slhdsa_SEEDBYTES]);
+
+void slhdsa_sk_to_pk(uint8_t pk[slhdsa_PUBLICKEYBYTES], const uint8_t sk[slhdsa_SECRETKEYBYTES]);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
 
@@ -359,6 +373,61 @@ slhdsa_wots_leaf(uint8_t       leaf[SLHDSA_N],
     }
     slhdsa_adrs_init(adrs, base_adrs, SLHDSA_ADRS_WOTS_PK, key_pair);
     slhdsa_thash(leaf, hctx, adrs, nodes, sizeof nodes);
+}
+
+static void
+slhdsa_treehash(uint8_t       root[SLHDSA_N],
+                slhdsa_ctx   *hctx,
+                const uint8_t sk_seed[SLHDSA_N],
+                const uint8_t base_adrs[SLHDSA_ADRS_BYTES])
+{
+    uint8_t      stack[(SLHDSA_XMSS_HEIGHT + 1U) * SLHDSA_N];
+    uint8_t      tree_adrs[SLHDSA_ADRS_BYTES];
+    uint8_t     *node = stack;
+    uint32_t     i;
+    uint32_t     idx;
+    unsigned int z;
+
+    slhdsa_adrs_init(tree_adrs, base_adrs, SLHDSA_ADRS_TREE, 0U);
+
+    for (i = 0U; i < ((uint32_t) 1U << SLHDSA_XMSS_HEIGHT); i++) {
+        idx = i;
+        slhdsa_wots_leaf(node, hctx, sk_seed, base_adrs, idx);
+        for (z = 0U; ((i >> z) & 1U) != 0U; z++) {
+            idx >>= 1;
+            node -= SLHDSA_N;
+            slhdsa_adrs_set_words(tree_adrs, z + 1U, idx);
+            slhdsa_thash(node, hctx, tree_adrs, node, 2U * SLHDSA_N);
+        }
+        node += SLHDSA_N;
+    }
+
+    memcpy(root, stack, SLHDSA_N);
+}
+
+int
+slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
+                    uint8_t       sk[slhdsa_SECRETKEYBYTES],
+                    const uint8_t seed[slhdsa_SEEDBYTES])
+{
+    slhdsa_ctx hctx;
+    uint8_t    adrs[SLHDSA_ADRS_BYTES];
+    uint8_t    root[SLHDSA_N];
+
+    slhdsa_ctx_init(&hctx, seed + 2U * SLHDSA_N);
+    slhdsa_adrs_set_layer_tree(adrs, (uint8_t) (SLHDSA_D - 1U), 0U);
+    slhdsa_treehash(root, &hctx, seed, adrs);
+
+    memcpy(sk, seed, slhdsa_SEEDBYTES);
+    memcpy(sk + slhdsa_SEEDBYTES, root, SLHDSA_N);
+    slhdsa_sk_to_pk(pk, sk);
+    return 0;
+}
+
+void
+slhdsa_sk_to_pk(uint8_t pk[slhdsa_PUBLICKEYBYTES], const uint8_t sk[slhdsa_SECRETKEYBYTES])
+{
+    memcpy(pk, sk + 2U * SLHDSA_N, slhdsa_PUBLICKEYBYTES);
 }
 
 #    ifdef __cplusplus
