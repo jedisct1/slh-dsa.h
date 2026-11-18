@@ -27,6 +27,12 @@ int slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
 
 void slhdsa_sk_to_pk(uint8_t pk[slhdsa_PUBLICKEYBYTES], const uint8_t sk[slhdsa_SECRETKEYBYTES]);
 
+int slhdsa_verify_detached(const uint8_t *sig,
+                           size_t         siglen,
+                           const void    *m,
+                           size_t         mlen,
+                           const uint8_t  pk[slhdsa_PUBLICKEYBYTES]);
+
 #ifdef __cplusplus
 }
 #endif
@@ -525,6 +531,64 @@ slhdsa_root_from_path(uint8_t        node[SLHDSA_N],
     }
 }
 
+static int
+slhdsa_verify_core(const uint8_t  sig[slhdsa_BYTES],
+                   const uint8_t *m,
+                   size_t         mlen,
+                   const uint8_t  pk[slhdsa_PUBLICKEYBYTES])
+{
+    slhdsa_ctx          hctx;
+    slhdsa_sha256_state roots_st;
+    uint8_t             adrs[SLHDSA_ADRS_BYTES];
+    uint8_t             sub_adrs[SLHDSA_ADRS_BYTES];
+    uint8_t             node[SLHDSA_N];
+    uint8_t             nodes[SLHDSA_WOTS_CHAINS * SLHDSA_N];
+    uint32_t            digits[SLHDSA_WOTS_CHAINS];
+    uint32_t            fors_leaves[SLHDSA_FORS_TREES];
+    uint64_t            tree;
+    uint32_t            key_pair;
+    const uint8_t      *r        = sig;
+    const uint8_t      *fors_sig = sig + SLHDSA_N;
+    const uint8_t      *ht_sig   = fors_sig + SLHDSA_FORS_TREES * SLHDSA_FORS_SIGBYTES;
+    unsigned int        i;
+    unsigned int        layer;
+
+    slhdsa_ctx_init(&hctx, pk);
+    slhdsa_select_keys(fors_leaves, &tree, &key_pair, r, pk, m, mlen);
+
+    slhdsa_adrs_set_layer_tree(adrs, 0U, tree);
+    slhdsa_adrs_init(sub_adrs, adrs, SLHDSA_ADRS_FORS_ROOTS, key_pair);
+    slhdsa_thash_init(&roots_st, &hctx, sub_adrs);
+
+    slhdsa_adrs_init(sub_adrs, adrs, SLHDSA_ADRS_FORS_TREE, key_pair);
+    for (i = 0U; i < SLHDSA_FORS_TREES; i++) {
+        const uint8_t *tsig = fors_sig + (size_t) i * SLHDSA_FORS_SIGBYTES;
+
+        slhdsa_adrs_set_words(sub_adrs, 0U, fors_leaves[i]);
+        slhdsa_thash(node, &hctx, sub_adrs, tsig, SLHDSA_N);
+        slhdsa_root_from_path(node, &hctx, sub_adrs, fors_leaves[i], tsig + SLHDSA_N,
+                              SLHDSA_FORS_HEIGHT);
+        slhdsa_sha256_update(&roots_st, node, SLHDSA_N);
+    }
+    slhdsa_sha256_final_words(&roots_st, node, 4U);
+
+    for (layer = 0U; layer < SLHDSA_D; layer++) {
+        const uint8_t *lsig = ht_sig + (size_t) layer * SLHDSA_XMSS_SIGBYTES;
+
+        slhdsa_adrs_set_layer_tree(adrs, (uint8_t) layer, tree);
+        slhdsa_wots_digits(digits, node);
+        memcpy(nodes, lsig, sizeof nodes);
+        slhdsa_wots_pk(node, nodes, &hctx, adrs, key_pair, digits);
+        slhdsa_adrs_init(sub_adrs, adrs, SLHDSA_ADRS_TREE, 0U);
+        slhdsa_root_from_path(node, &hctx, sub_adrs, key_pair, lsig + SLHDSA_WOTS_CHAINS * SLHDSA_N,
+                              SLHDSA_XMSS_HEIGHT);
+        key_pair = (uint32_t) tree & SLHDSA_XMSS_LEAF_MASK;
+        tree >>= SLHDSA_XMSS_HEIGHT;
+    }
+
+    return (memcmp(node, pk + SLHDSA_N, SLHDSA_N) == 0) ? 0 : -1;
+}
+
 int
 slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
                     uint8_t       sk[slhdsa_SECRETKEYBYTES],
@@ -548,6 +612,19 @@ void
 slhdsa_sk_to_pk(uint8_t pk[slhdsa_PUBLICKEYBYTES], const uint8_t sk[slhdsa_SECRETKEYBYTES])
 {
     memcpy(pk, sk + 2U * SLHDSA_N, slhdsa_PUBLICKEYBYTES);
+}
+
+int
+slhdsa_verify_detached(const uint8_t *sig,
+                       size_t         siglen,
+                       const void    *m,
+                       size_t         mlen,
+                       const uint8_t  pk[slhdsa_PUBLICKEYBYTES])
+{
+    if (siglen != slhdsa_BYTES) {
+        return -1;
+    }
+    return slhdsa_verify_core(sig, (const uint8_t *) m, mlen, pk);
 }
 
 #    ifdef __cplusplus
