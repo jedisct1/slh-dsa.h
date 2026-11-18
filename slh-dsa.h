@@ -254,6 +254,17 @@ slhdsa_sha256_final_words(slhdsa_sha256_state *st, uint8_t *out, unsigned int wo
     }
 }
 
+static void
+slhdsa_sha256_update_pure_msg(slhdsa_sha256_state *st, const uint8_t *m, size_t mlen)
+{
+    static const uint8_t hdr[2] = { 0U, 0U };
+
+    slhdsa_sha256_update(st, hdr, 2U);
+    if (mlen > 0U) {
+        slhdsa_sha256_update(st, m, mlen);
+    }
+}
+
 typedef struct slhdsa_ctx {
     uint8_t pk_seed[SLHDSA_N];
 } slhdsa_ctx;
@@ -317,6 +328,48 @@ slhdsa_adrs_set_words(uint8_t adrs[SLHDSA_ADRS_BYTES], uint32_t word1, uint32_t 
 {
     slhdsa_store32_be(adrs + 14U, word1);
     slhdsa_store32_be(adrs + 18U, word2);
+}
+
+static void
+slhdsa_select_keys(uint32_t       fors_leaves[SLHDSA_FORS_TREES],
+                   uint64_t      *tree,
+                   uint32_t      *key_pair,
+                   const uint8_t  r[SLHDSA_N],
+                   const uint8_t  pk[slhdsa_PUBLICKEYBYTES],
+                   const uint8_t *m,
+                   size_t         mlen)
+{
+    static const uint8_t ctr_zero[4] = { 0U, 0U, 0U, 0U };
+    slhdsa_sha256_state  st;
+    uint8_t              digest[32];
+    const uint8_t       *d = digest;
+    uint32_t             i;
+
+    slhdsa_sha256_init(&st);
+    slhdsa_sha256_update(&st, r, SLHDSA_N);
+    slhdsa_sha256_update(&st, pk, slhdsa_PUBLICKEYBYTES);
+    slhdsa_sha256_update_pure_msg(&st, m, mlen);
+    slhdsa_sha256_final_words(&st, digest, 8U);
+
+    slhdsa_sha256_init(&st);
+    slhdsa_sha256_update(&st, r, SLHDSA_N);
+    slhdsa_sha256_update(&st, pk, SLHDSA_N);
+    slhdsa_sha256_update(&st, digest, 32U);
+    slhdsa_sha256_update(&st, ctr_zero, 4U);
+    slhdsa_sha256_final_words(&st, digest, 8U);
+
+    for (i = 0U; i < SLHDSA_FORS_TREES; i += 2U) {
+        fors_leaves[i]      = (i << SLHDSA_FORS_HEIGHT) | ((uint32_t) d[0] << 4) | (d[1] >> 4);
+        fors_leaves[i + 1U] = ((i + 1U) << SLHDSA_FORS_HEIGHT) | ((d[1] & 0x0fU) << 8) | d[2];
+        d += 3;
+    }
+
+    *tree = 0U;
+    for (i = 21U; i < 28U; i++) {
+        *tree = (*tree << 8) | (uint64_t) digest[i];
+    }
+    *tree &= (((uint64_t) 1U << 54) - 1U);
+    *key_pair = (((uint32_t) digest[28] << 8) | (uint32_t) digest[29]) & SLHDSA_XMSS_LEAF_MASK;
 }
 
 static void
