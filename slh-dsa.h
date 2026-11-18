@@ -373,6 +373,23 @@ slhdsa_select_keys(uint32_t       fors_leaves[SLHDSA_FORS_TREES],
 }
 
 static void
+slhdsa_wots_digits(uint32_t digits[SLHDSA_WOTS_CHAINS], const uint8_t msg[SLHDSA_N])
+{
+    uint32_t     csum = 0U;
+    unsigned int i;
+
+    for (i = 0U; i < SLHDSA_N; i++) {
+        digits[2U * i]      = (uint32_t) (msg[i] >> 4);
+        digits[2U * i + 1U] = (uint32_t) (msg[i] & 0x0fU);
+        csum += SLHDSA_WOTS_MAX_DIGIT - digits[2U * i];
+        csum += SLHDSA_WOTS_MAX_DIGIT - digits[2U * i + 1U];
+    }
+    digits[32] = (csum >> 8) & 0x0fU;
+    digits[33] = (csum >> 4) & 0x0fU;
+    digits[34] = csum & 0x0fU;
+}
+
+static void
 slhdsa_prf(uint8_t       secret[SLHDSA_N],
            slhdsa_ctx   *hctx,
            const uint8_t sk_seed[SLHDSA_N],
@@ -405,6 +422,31 @@ slhdsa_wots_chain(uint8_t       node[SLHDSA_N],
         slhdsa_adrs_set_words(adrs, chain_idx, step);
         slhdsa_thash(node, hctx, adrs, node, SLHDSA_N);
     }
+}
+
+static void
+slhdsa_wots_pk(uint8_t        pk_out[SLHDSA_N],
+               uint8_t        nodes[SLHDSA_WOTS_CHAINS * SLHDSA_N],
+               slhdsa_ctx    *hctx,
+               const uint8_t  base_adrs[SLHDSA_ADRS_BYTES],
+               uint32_t       key_pair,
+               const uint32_t digits[SLHDSA_WOTS_CHAINS])
+{
+    uint8_t  adrs[SLHDSA_ADRS_BYTES];
+    uint32_t i;
+    uint32_t step;
+
+    slhdsa_adrs_init(adrs, base_adrs, SLHDSA_ADRS_WOTS_HASH, key_pair);
+    for (step = 0U; step < SLHDSA_WOTS_MAX_DIGIT; step++) {
+        for (i = 0U; i < SLHDSA_WOTS_CHAINS; i++) {
+            if (step >= digits[i]) {
+                slhdsa_adrs_set_words(adrs, i, step);
+                slhdsa_thash(nodes + i * SLHDSA_N, hctx, adrs, nodes + i * SLHDSA_N, SLHDSA_N);
+            }
+        }
+    }
+    slhdsa_adrs_init(adrs, base_adrs, SLHDSA_ADRS_WOTS_PK, key_pair);
+    slhdsa_thash(pk_out, hctx, adrs, nodes, SLHDSA_WOTS_CHAINS * SLHDSA_N);
 }
 
 static void
@@ -456,6 +498,31 @@ slhdsa_treehash(uint8_t       root[SLHDSA_N],
     }
 
     memcpy(root, stack, SLHDSA_N);
+}
+
+static void
+slhdsa_root_from_path(uint8_t        node[SLHDSA_N],
+                      slhdsa_ctx    *hctx,
+                      uint8_t        tree_adrs[SLHDSA_ADRS_BYTES],
+                      uint32_t       idx,
+                      const uint8_t *path,
+                      unsigned int   height)
+{
+    uint8_t      children[2U * SLHDSA_N];
+    unsigned int z;
+
+    for (z = 0U; z < height; z++) {
+        if ((idx & 1U) == 0U) {
+            memcpy(children, node, SLHDSA_N);
+            memcpy(children + SLHDSA_N, path + (size_t) z * SLHDSA_N, SLHDSA_N);
+        } else {
+            memcpy(children, path + (size_t) z * SLHDSA_N, SLHDSA_N);
+            memcpy(children + SLHDSA_N, node, SLHDSA_N);
+        }
+        idx >>= 1;
+        slhdsa_adrs_set_words(tree_adrs, z + 1U, idx);
+        slhdsa_thash(node, hctx, tree_adrs, children, sizeof children);
+    }
 }
 
 int
