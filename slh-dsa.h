@@ -477,24 +477,60 @@ slhdsa_wots_leaf(uint8_t       leaf[SLHDSA_N],
 }
 
 static void
+slhdsa_fors_leaf(uint8_t       leaf[SLHDSA_N],
+                 slhdsa_ctx   *hctx,
+                 const uint8_t sk_seed[SLHDSA_N],
+                 const uint8_t base_adrs[SLHDSA_ADRS_BYTES],
+                 uint32_t      key_pair,
+                 uint32_t      idx)
+{
+    uint8_t adrs[SLHDSA_ADRS_BYTES];
+
+    slhdsa_prf(leaf, hctx, sk_seed, base_adrs, SLHDSA_ADRS_FORS_PRF, key_pair, 0U, idx);
+    slhdsa_adrs_init(adrs, base_adrs, SLHDSA_ADRS_FORS_TREE, key_pair);
+    slhdsa_adrs_set_words(adrs, 0U, idx);
+    slhdsa_thash(leaf, hctx, adrs, leaf, SLHDSA_N);
+}
+
+static void
 slhdsa_treehash(uint8_t       root[SLHDSA_N],
+                uint8_t      *path,
                 slhdsa_ctx   *hctx,
                 const uint8_t sk_seed[SLHDSA_N],
-                const uint8_t base_adrs[SLHDSA_ADRS_BYTES])
+                const uint8_t base_adrs[SLHDSA_ADRS_BYTES],
+                uint32_t      key_pair,
+                uint32_t      signed_leaf,
+                int           is_fors)
 {
-    uint8_t      stack[(SLHDSA_XMSS_HEIGHT + 1U) * SLHDSA_N];
+    uint8_t      stack[(SLHDSA_FORS_HEIGHT + 1U) * SLHDSA_N];
     uint8_t      tree_adrs[SLHDSA_ADRS_BYTES];
-    uint8_t     *node = stack;
+    uint8_t     *node       = stack;
+    unsigned int height     = (is_fors != 0) ? SLHDSA_FORS_HEIGHT : SLHDSA_XMSS_HEIGHT;
+    uint32_t     first_leaf = (signed_leaf >> height) << height;
     uint32_t     i;
     uint32_t     idx;
     unsigned int z;
 
-    slhdsa_adrs_init(tree_adrs, base_adrs, SLHDSA_ADRS_TREE, 0U);
+    if (is_fors != 0) {
+        slhdsa_adrs_init(tree_adrs, base_adrs, SLHDSA_ADRS_FORS_TREE, key_pair);
+    } else {
+        slhdsa_adrs_init(tree_adrs, base_adrs, SLHDSA_ADRS_TREE, 0U);
+    }
 
-    for (i = 0U; i < ((uint32_t) 1U << SLHDSA_XMSS_HEIGHT); i++) {
-        idx = i;
-        slhdsa_wots_leaf(node, hctx, sk_seed, base_adrs, idx);
-        for (z = 0U; ((i >> z) & 1U) != 0U; z++) {
+    for (i = 0U; i < ((uint32_t) 1U << height); i++) {
+        idx = first_leaf + i;
+        if (is_fors != 0) {
+            slhdsa_fors_leaf(node, hctx, sk_seed, base_adrs, key_pair, idx);
+        } else {
+            slhdsa_wots_leaf(node, hctx, sk_seed, base_adrs, idx);
+        }
+        for (z = 0U;; z++) {
+            if (path != NULL && z < height && idx == ((signed_leaf >> z) ^ 1U)) {
+                memcpy(path + (size_t) z * SLHDSA_N, node, SLHDSA_N);
+            }
+            if (((i >> z) & 1U) == 0U) {
+                break;
+            }
             idx >>= 1;
             node -= SLHDSA_N;
             slhdsa_adrs_set_words(tree_adrs, z + 1U, idx);
@@ -600,7 +636,7 @@ slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
 
     slhdsa_ctx_init(&hctx, seed + 2U * SLHDSA_N);
     slhdsa_adrs_set_layer_tree(adrs, (uint8_t) (SLHDSA_D - 1U), 0U);
-    slhdsa_treehash(root, &hctx, seed, adrs);
+    slhdsa_treehash(root, NULL, &hctx, seed, adrs, 0U, 0U, 0);
 
     memcpy(sk, seed, slhdsa_SEEDBYTES);
     memcpy(sk + slhdsa_SEEDBYTES, root, SLHDSA_N);
