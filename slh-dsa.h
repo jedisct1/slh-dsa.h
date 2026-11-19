@@ -337,6 +337,40 @@ slhdsa_adrs_set_words(uint8_t adrs[SLHDSA_ADRS_BYTES], uint32_t word1, uint32_t 
 }
 
 static void
+slhdsa_hmac_init(slhdsa_sha256_state *st, const uint8_t key[SLHDSA_N], uint8_t pad)
+{
+    uint8_t      block[64];
+    unsigned int i;
+
+    memset(block, pad, sizeof block);
+    for (i = 0U; i < SLHDSA_N; i++) {
+        block[i] ^= key[i];
+    }
+    slhdsa_sha256_init(st);
+    slhdsa_sha256_update(st, block, sizeof block);
+}
+
+static void
+slhdsa_prf_msg(uint8_t        r[SLHDSA_N],
+               const uint8_t  sk_prf[SLHDSA_N],
+               const uint8_t  opt_rand[SLHDSA_N],
+               const uint8_t *m,
+               size_t         mlen)
+{
+    slhdsa_sha256_state st;
+    uint8_t             inner[32];
+
+    slhdsa_hmac_init(&st, sk_prf, 0x36U);
+    slhdsa_sha256_update(&st, opt_rand, SLHDSA_N);
+    slhdsa_sha256_update_pure_msg(&st, m, mlen);
+    slhdsa_sha256_final_words(&st, inner, 8U);
+
+    slhdsa_hmac_init(&st, sk_prf, 0x5cU);
+    slhdsa_sha256_update(&st, inner, 32U);
+    slhdsa_sha256_final_words(&st, r, 4U);
+}
+
+static void
 slhdsa_select_keys(uint32_t       fors_leaves[SLHDSA_FORS_TREES],
                    uint64_t      *tree,
                    uint32_t      *key_pair,
