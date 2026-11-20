@@ -15,12 +15,13 @@
 extern "C" {
 #endif
 
-#define slhdsa_PUBLICKEYBYTES 32U
-#define slhdsa_SECRETKEYBYTES 64U
-#define slhdsa_SEEDBYTES      48U
-#define slhdsa_RNDBYTES       16U
-#define slhdsa_BYTES          7856U
-#define slhdsa_PRIMITIVE      "SLH-DSA-SHA2-128s"
+#define slhdsa_PUBLICKEYBYTES   32U
+#define slhdsa_SECRETKEYBYTES   64U
+#define slhdsa_SEEDBYTES        48U
+#define slhdsa_RNDBYTES         16U
+#define slhdsa_BYTES            7856U
+#define slhdsa_CONTEXTBYTES_MAX 255U
+#define slhdsa_PRIMITIVE        "SLH-DSA-SHA2-128s"
 
 int slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
                         uint8_t       sk[slhdsa_SECRETKEYBYTES],
@@ -34,11 +35,27 @@ int slhdsa_sign_detached(uint8_t       sig[slhdsa_BYTES],
                          const uint8_t sk[slhdsa_SECRETKEYBYTES],
                          const uint8_t rnd[slhdsa_RNDBYTES]);
 
+int slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
+                             const void   *m,
+                             size_t        mlen,
+                             const void   *ctx,
+                             size_t        ctxlen,
+                             const uint8_t sk[slhdsa_SECRETKEYBYTES],
+                             const uint8_t rnd[slhdsa_RNDBYTES]);
+
 int slhdsa_verify_detached(const uint8_t *sig,
                            size_t         siglen,
                            const void    *m,
                            size_t         mlen,
                            const uint8_t  pk[slhdsa_PUBLICKEYBYTES]);
+
+int slhdsa_verify_detached_ctx(const uint8_t *sig,
+                               size_t         siglen,
+                               const void    *m,
+                               size_t         mlen,
+                               const void    *ctx,
+                               size_t         ctxlen,
+                               const uint8_t  pk[slhdsa_PUBLICKEYBYTES]);
 
 #ifdef __cplusplus
 }
@@ -268,11 +285,17 @@ slhdsa_sha256_final_words(slhdsa_sha256_state *st, uint8_t *out, unsigned int wo
 }
 
 static void
-slhdsa_sha256_update_pure_msg(slhdsa_sha256_state *st, const uint8_t *m, size_t mlen)
+slhdsa_sha256_update_pure_msg(slhdsa_sha256_state *st, const uint8_t *ctx, size_t ctxlen,
+                              const uint8_t *m, size_t mlen)
 {
-    static const uint8_t hdr[2] = { 0U, 0U };
+    uint8_t hdr[2];
 
+    hdr[0] = 0U;
+    hdr[1] = (uint8_t) ctxlen;
     slhdsa_sha256_update(st, hdr, 2U);
+    if (ctxlen > 0U) {
+        slhdsa_sha256_update(st, ctx, ctxlen);
+    }
     if (mlen > 0U) {
         slhdsa_sha256_update(st, m, mlen);
     }
@@ -361,6 +384,8 @@ static void
 slhdsa_prf_msg(uint8_t        r[SLHDSA_N],
                const uint8_t  sk_prf[SLHDSA_N],
                const uint8_t  opt_rand[SLHDSA_N],
+               const uint8_t *ctx,
+               size_t         ctxlen,
                const uint8_t *m,
                size_t         mlen)
 {
@@ -369,7 +394,7 @@ slhdsa_prf_msg(uint8_t        r[SLHDSA_N],
 
     slhdsa_hmac_init(&st, sk_prf, 0x36U);
     slhdsa_sha256_update(&st, opt_rand, SLHDSA_N);
-    slhdsa_sha256_update_pure_msg(&st, m, mlen);
+    slhdsa_sha256_update_pure_msg(&st, ctx, ctxlen, m, mlen);
     slhdsa_sha256_final_words(&st, inner, 8U);
 
     slhdsa_hmac_init(&st, sk_prf, 0x5cU);
@@ -383,6 +408,8 @@ slhdsa_select_keys(uint32_t       fors_leaves[SLHDSA_FORS_TREES],
                    uint32_t      *key_pair,
                    const uint8_t  r[SLHDSA_N],
                    const uint8_t  pk[slhdsa_PUBLICKEYBYTES],
+                   const uint8_t *ctx,
+                   size_t         ctxlen,
                    const uint8_t *m,
                    size_t         mlen)
 {
@@ -395,7 +422,7 @@ slhdsa_select_keys(uint32_t       fors_leaves[SLHDSA_FORS_TREES],
     slhdsa_sha256_init(&st);
     slhdsa_sha256_update(&st, r, SLHDSA_N);
     slhdsa_sha256_update(&st, pk, slhdsa_PUBLICKEYBYTES);
-    slhdsa_sha256_update_pure_msg(&st, m, mlen);
+    slhdsa_sha256_update_pure_msg(&st, ctx, ctxlen, m, mlen);
     slhdsa_sha256_final_words(&st, digest, 8U);
 
     slhdsa_sha256_init(&st);
@@ -610,6 +637,8 @@ slhdsa_root_from_path(uint8_t        node[SLHDSA_N],
 
 static int
 slhdsa_sign_core(uint8_t        sig[slhdsa_BYTES],
+                 const uint8_t *ctx,
+                 size_t         ctxlen,
                  const uint8_t *m,
                  size_t         mlen,
                  const uint8_t  sk[slhdsa_SECRETKEYBYTES],
@@ -633,8 +662,8 @@ slhdsa_sign_core(uint8_t        sig[slhdsa_BYTES],
     unsigned int        layer;
 
     slhdsa_ctx_init(&hctx, pk_seed);
-    slhdsa_prf_msg(sig, sk_prf, opt_rand, m, mlen);
-    slhdsa_select_keys(fors_leaves, &tree, &key_pair, sig, pk, m, mlen);
+    slhdsa_prf_msg(sig, sk_prf, opt_rand, ctx, ctxlen, m, mlen);
+    slhdsa_select_keys(fors_leaves, &tree, &key_pair, sig, pk, ctx, ctxlen, m, mlen);
     sig += SLHDSA_N;
 
     slhdsa_adrs_set_layer_tree(adrs, 0U, tree);
@@ -670,6 +699,8 @@ slhdsa_sign_core(uint8_t        sig[slhdsa_BYTES],
 
 static int
 slhdsa_verify_core(const uint8_t  sig[slhdsa_BYTES],
+                   const uint8_t *ctx,
+                   size_t         ctxlen,
                    const uint8_t *m,
                    size_t         mlen,
                    const uint8_t  pk[slhdsa_PUBLICKEYBYTES])
@@ -691,7 +722,7 @@ slhdsa_verify_core(const uint8_t  sig[slhdsa_BYTES],
     unsigned int        layer;
 
     slhdsa_ctx_init(&hctx, pk);
-    slhdsa_select_keys(fors_leaves, &tree, &key_pair, r, pk, m, mlen);
+    slhdsa_select_keys(fors_leaves, &tree, &key_pair, r, pk, ctx, ctxlen, m, mlen);
 
     slhdsa_adrs_set_layer_tree(adrs, 0U, tree);
     slhdsa_adrs_init(sub_adrs, adrs, SLHDSA_ADRS_FORS_ROOTS, key_pair);
@@ -752,15 +783,54 @@ slhdsa_sk_to_pk(uint8_t pk[slhdsa_PUBLICKEYBYTES], const uint8_t sk[slhdsa_SECRE
 }
 
 int
+slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
+                         const void   *m_,
+                         size_t        mlen,
+                         const void   *ctx_,
+                         size_t        ctxlen,
+                         const uint8_t sk[slhdsa_SECRETKEYBYTES],
+                         const uint8_t rnd[slhdsa_RNDBYTES])
+{
+    const uint8_t *m   = (const uint8_t *) m_;
+    const uint8_t *ctx = (const uint8_t *) ctx_;
+    const uint8_t *opt_rand;
+
+    if (ctxlen > slhdsa_CONTEXTBYTES_MAX) {
+        return -1;
+    }
+
+    opt_rand = (rnd != NULL) ? rnd : sk + 2U * SLHDSA_N;
+
+    return slhdsa_sign_core(sig, ctx, ctxlen, m, mlen, sk, opt_rand);
+}
+
+int
 slhdsa_sign_detached(uint8_t       sig[slhdsa_BYTES],
                      const void   *m,
                      size_t        mlen,
                      const uint8_t sk[slhdsa_SECRETKEYBYTES],
                      const uint8_t rnd[slhdsa_RNDBYTES])
 {
-    const uint8_t *opt_rand = (rnd != NULL) ? rnd : sk + 2U * SLHDSA_N;
+    return slhdsa_sign_detached_ctx(sig, m, mlen, NULL, 0U, sk, rnd);
+}
 
-    return slhdsa_sign_core(sig, (const uint8_t *) m, mlen, sk, opt_rand);
+int
+slhdsa_verify_detached_ctx(const uint8_t *sig,
+                           size_t         siglen,
+                           const void    *m_,
+                           size_t         mlen,
+                           const void    *ctx_,
+                           size_t         ctxlen,
+                           const uint8_t  pk[slhdsa_PUBLICKEYBYTES])
+{
+    const uint8_t *m   = (const uint8_t *) m_;
+    const uint8_t *ctx = (const uint8_t *) ctx_;
+
+    if (siglen != slhdsa_BYTES || ctxlen > slhdsa_CONTEXTBYTES_MAX) {
+        return -1;
+    }
+
+    return slhdsa_verify_core(sig, ctx, ctxlen, m, mlen, pk);
 }
 
 int
@@ -770,10 +840,7 @@ slhdsa_verify_detached(const uint8_t *sig,
                        size_t         mlen,
                        const uint8_t  pk[slhdsa_PUBLICKEYBYTES])
 {
-    if (siglen != slhdsa_BYTES) {
-        return -1;
-    }
-    return slhdsa_verify_core(sig, (const uint8_t *) m, mlen, pk);
+    return slhdsa_verify_detached_ctx(sig, siglen, m, mlen, NULL, 0U, pk);
 }
 
 #    ifdef __cplusplus
