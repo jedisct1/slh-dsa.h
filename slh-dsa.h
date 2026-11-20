@@ -18,6 +18,7 @@ extern "C" {
 #define slhdsa_PUBLICKEYBYTES 32U
 #define slhdsa_SECRETKEYBYTES 64U
 #define slhdsa_SEEDBYTES      48U
+#define slhdsa_RNDBYTES       16U
 #define slhdsa_BYTES          7856U
 #define slhdsa_PRIMITIVE      "SLH-DSA-SHA2-128s"
 
@@ -30,7 +31,8 @@ void slhdsa_sk_to_pk(uint8_t pk[slhdsa_PUBLICKEYBYTES], const uint8_t sk[slhdsa_
 int slhdsa_sign_detached(uint8_t       sig[slhdsa_BYTES],
                          const void   *m,
                          size_t        mlen,
-                         const uint8_t sk[slhdsa_SECRETKEYBYTES]);
+                         const uint8_t sk[slhdsa_SECRETKEYBYTES],
+                         const uint8_t rnd[slhdsa_RNDBYTES]);
 
 int slhdsa_verify_detached(const uint8_t *sig,
                            size_t         siglen,
@@ -610,7 +612,8 @@ static int
 slhdsa_sign_core(uint8_t        sig[slhdsa_BYTES],
                  const uint8_t *m,
                  size_t         mlen,
-                 const uint8_t  sk[slhdsa_SECRETKEYBYTES])
+                 const uint8_t  sk[slhdsa_SECRETKEYBYTES],
+                 const uint8_t  opt_rand[SLHDSA_N])
 {
     slhdsa_ctx          hctx;
     slhdsa_sha256_state roots_st;
@@ -630,7 +633,7 @@ slhdsa_sign_core(uint8_t        sig[slhdsa_BYTES],
     unsigned int        layer;
 
     slhdsa_ctx_init(&hctx, pk_seed);
-    slhdsa_prf_msg(sig, sk_prf, pk_seed, m, mlen);
+    slhdsa_prf_msg(sig, sk_prf, opt_rand, m, mlen);
     slhdsa_select_keys(fors_leaves, &tree, &key_pair, sig, pk, m, mlen);
     sig += SLHDSA_N;
 
@@ -752,9 +755,12 @@ int
 slhdsa_sign_detached(uint8_t       sig[slhdsa_BYTES],
                      const void   *m,
                      size_t        mlen,
-                     const uint8_t sk[slhdsa_SECRETKEYBYTES])
+                     const uint8_t sk[slhdsa_SECRETKEYBYTES],
+                     const uint8_t rnd[slhdsa_RNDBYTES])
 {
-    return slhdsa_sign_core(sig, (const uint8_t *) m, mlen, sk);
+    const uint8_t *opt_rand = (rnd != NULL) ? rnd : sk + 2U * SLHDSA_N;
+
+    return slhdsa_sign_core(sig, (const uint8_t *) m, mlen, sk, opt_rand);
 }
 
 int
