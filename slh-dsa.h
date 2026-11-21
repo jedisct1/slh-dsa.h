@@ -120,6 +120,20 @@ slhdsa_store64_be(uint8_t dst[8], uint64_t w)
     slhdsa_store32_be(dst + 4U, (uint32_t) w);
 }
 
+static void
+slhdsa_mem_zero(void *pnt, size_t len)
+{
+    volatile unsigned char *pnt_ = (volatile unsigned char *) pnt;
+    size_t                  i    = 0U;
+
+    while (i < len) {
+        pnt_[i++] = 0U;
+    }
+#    if defined(__clang__) || defined(__GNUC__)
+    __asm__ __volatile__("" : : "r"(pnt) : "memory");
+#    endif
+}
+
 typedef struct slhdsa_sha256_state {
     uint32_t state[8];
     uint64_t count;
@@ -801,7 +815,12 @@ slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
 
     opt_rand = (rnd != NULL) ? rnd : sk + 2U * SLHDSA_N;
 
-    return slhdsa_sign_core(sig, ctx, ctxlen, m, mlen, sk, opt_rand);
+    if (slhdsa_sign_core(sig, ctx, ctxlen, m, mlen, sk, opt_rand) != 0 ||
+        slhdsa_verify_core(sig, ctx, ctxlen, m, mlen, sk + 2U * SLHDSA_N) != 0) {
+        slhdsa_mem_zero(sig, slhdsa_BYTES);
+        return -1;
+    }
+    return 0;
 }
 
 int
