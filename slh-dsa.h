@@ -771,6 +771,13 @@ slhdsa_verify_core(const uint8_t  sig[slhdsa_BYTES],
     return (memcmp(node, pk + SLHDSA_N, SLHDSA_N) == 0) ? 0 : -1;
 }
 
+static int
+slhdsa_is_valid_input(const uint8_t *m, size_t mlen, const uint8_t *ctx, size_t ctxlen)
+{
+    return (m != NULL || mlen == 0U) && (ctx != NULL || ctxlen == 0U) &&
+           ctxlen <= slhdsa_CONTEXTBYTES_MAX && ((uint64_t) mlen >> 60) == 0U;
+}
+
 int
 slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
                     uint8_t       sk[slhdsa_SECRETKEYBYTES],
@@ -779,6 +786,10 @@ slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
     slhdsa_ctx hctx;
     uint8_t    adrs[SLHDSA_ADRS_BYTES];
     uint8_t    root[SLHDSA_N];
+
+    if (pk == NULL || sk == NULL || seed == NULL) {
+        return -1;
+    }
 
     slhdsa_ctx_init(&hctx, seed + 2U * SLHDSA_N);
     slhdsa_adrs_set_layer_tree(adrs, (uint8_t) (SLHDSA_D - 1U), 0U);
@@ -793,6 +804,9 @@ slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
 void
 slhdsa_sk_to_pk(uint8_t pk[slhdsa_PUBLICKEYBYTES], const uint8_t sk[slhdsa_SECRETKEYBYTES])
 {
+    if (pk == NULL || sk == NULL) {
+        return;
+    }
     memcpy(pk, sk + 2U * SLHDSA_N, slhdsa_PUBLICKEYBYTES);
 }
 
@@ -809,7 +823,11 @@ slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
     const uint8_t *ctx = (const uint8_t *) ctx_;
     const uint8_t *opt_rand;
 
-    if (ctxlen > slhdsa_CONTEXTBYTES_MAX) {
+    if (sig == NULL) {
+        return -1;
+    }
+    if (sk == NULL || !slhdsa_is_valid_input(m, mlen, ctx, ctxlen)) {
+        slhdsa_mem_zero(sig, slhdsa_BYTES);
         return -1;
     }
 
@@ -845,7 +863,8 @@ slhdsa_verify_detached_ctx(const uint8_t *sig,
     const uint8_t *m   = (const uint8_t *) m_;
     const uint8_t *ctx = (const uint8_t *) ctx_;
 
-    if (siglen != slhdsa_BYTES || ctxlen > slhdsa_CONTEXTBYTES_MAX) {
+    if (sig == NULL || pk == NULL || siglen != slhdsa_BYTES ||
+        !slhdsa_is_valid_input(m, mlen, ctx, ctxlen)) {
         return -1;
     }
 
