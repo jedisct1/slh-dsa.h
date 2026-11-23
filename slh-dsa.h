@@ -179,21 +179,38 @@ slhdsa_load32_be(const uint8_t src[4])
         (slhdsa_rotr32((x), 6U) ^ slhdsa_rotr32((x), 11U) ^ slhdsa_rotr32((x), 25U))
 #    define SLHDSA_s0(x) (slhdsa_rotr32((x), 7U) ^ slhdsa_rotr32((x), 18U) ^ ((x) >> 3))
 #    define SLHDSA_s1(x) (slhdsa_rotr32((x), 17U) ^ slhdsa_rotr32((x), 19U) ^ ((x) >> 10))
+#    define SLHDSA_SHA256_RND(a, b, c, d, e, f, g, h, wj, kj)                              \
+        do {                                                                               \
+            uint32_t t1_ = (h) + SLHDSA_S1(e) + (((e) & ((f) ^ (g))) ^ (g)) + (kj) + (wj); \
+            (d) += t1_;                                                                    \
+            (h) = t1_ + SLHDSA_S0(a) + (((a) & ((b) | (c))) | ((b) & (c)));                \
+        } while (0)
+#    define SLHDSA_SHA256_SCH(w0, w1, w9, w14) ((w0) += SLHDSA_s1(w14) + (w9) + SLHDSA_s0(w1))
 
 static void
 slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
 {
-    uint32_t     w[64];
+    uint32_t     w0, w1, w2, w3, w4, w5, w6, w7;
+    uint32_t     w8, w9, w10, w11, w12, w13, w14, w15;
     uint32_t     a, b, c, d, e, f, g, h;
-    uint32_t     t1, t2;
     unsigned int i;
 
-    for (i = 0U; i < 16U; i++) {
-        w[i] = slhdsa_load32_be(block + i * 4U);
-    }
-    for (i = 16U; i < 64U; i++) {
-        w[i] = SLHDSA_s1(w[i - 2U]) + w[i - 7U] + SLHDSA_s0(w[i - 15U]) + w[i - 16U];
-    }
+    w0  = slhdsa_load32_be(block + 0U);
+    w1  = slhdsa_load32_be(block + 4U);
+    w2  = slhdsa_load32_be(block + 8U);
+    w3  = slhdsa_load32_be(block + 12U);
+    w4  = slhdsa_load32_be(block + 16U);
+    w5  = slhdsa_load32_be(block + 20U);
+    w6  = slhdsa_load32_be(block + 24U);
+    w7  = slhdsa_load32_be(block + 28U);
+    w8  = slhdsa_load32_be(block + 32U);
+    w9  = slhdsa_load32_be(block + 36U);
+    w10 = slhdsa_load32_be(block + 40U);
+    w11 = slhdsa_load32_be(block + 44U);
+    w12 = slhdsa_load32_be(block + 48U);
+    w13 = slhdsa_load32_be(block + 52U);
+    w14 = slhdsa_load32_be(block + 56U);
+    w15 = slhdsa_load32_be(block + 60U);
 
     a = state[0];
     b = state[1];
@@ -204,17 +221,42 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
     g = state[6];
     h = state[7];
 
-    for (i = 0U; i < 64U; i++) {
-        t1 = h + SLHDSA_S1(e) + ((e & (f ^ g)) ^ g) + slhdsa_sha256_k[i] + w[i];
-        t2 = SLHDSA_S0(a) + ((a & (b | c)) | (b & c));
-        h  = g;
-        g  = f;
-        f  = e;
-        e  = d + t1;
-        d  = c;
-        c  = b;
-        b  = a;
-        a  = t1 + t2;
+    for (i = 0U; i < 64U; i += 16U) {
+        SLHDSA_SHA256_RND(a, b, c, d, e, f, g, h, w0, slhdsa_sha256_k[i + 0U]);
+        SLHDSA_SHA256_RND(h, a, b, c, d, e, f, g, w1, slhdsa_sha256_k[i + 1U]);
+        SLHDSA_SHA256_RND(g, h, a, b, c, d, e, f, w2, slhdsa_sha256_k[i + 2U]);
+        SLHDSA_SHA256_RND(f, g, h, a, b, c, d, e, w3, slhdsa_sha256_k[i + 3U]);
+        SLHDSA_SHA256_RND(e, f, g, h, a, b, c, d, w4, slhdsa_sha256_k[i + 4U]);
+        SLHDSA_SHA256_RND(d, e, f, g, h, a, b, c, w5, slhdsa_sha256_k[i + 5U]);
+        SLHDSA_SHA256_RND(c, d, e, f, g, h, a, b, w6, slhdsa_sha256_k[i + 6U]);
+        SLHDSA_SHA256_RND(b, c, d, e, f, g, h, a, w7, slhdsa_sha256_k[i + 7U]);
+        SLHDSA_SHA256_RND(a, b, c, d, e, f, g, h, w8, slhdsa_sha256_k[i + 8U]);
+        SLHDSA_SHA256_RND(h, a, b, c, d, e, f, g, w9, slhdsa_sha256_k[i + 9U]);
+        SLHDSA_SHA256_RND(g, h, a, b, c, d, e, f, w10, slhdsa_sha256_k[i + 10U]);
+        SLHDSA_SHA256_RND(f, g, h, a, b, c, d, e, w11, slhdsa_sha256_k[i + 11U]);
+        SLHDSA_SHA256_RND(e, f, g, h, a, b, c, d, w12, slhdsa_sha256_k[i + 12U]);
+        SLHDSA_SHA256_RND(d, e, f, g, h, a, b, c, w13, slhdsa_sha256_k[i + 13U]);
+        SLHDSA_SHA256_RND(c, d, e, f, g, h, a, b, w14, slhdsa_sha256_k[i + 14U]);
+        SLHDSA_SHA256_RND(b, c, d, e, f, g, h, a, w15, slhdsa_sha256_k[i + 15U]);
+        if (i == 48U) {
+            break;
+        }
+        SLHDSA_SHA256_SCH(w0, w1, w9, w14);
+        SLHDSA_SHA256_SCH(w1, w2, w10, w15);
+        SLHDSA_SHA256_SCH(w2, w3, w11, w0);
+        SLHDSA_SHA256_SCH(w3, w4, w12, w1);
+        SLHDSA_SHA256_SCH(w4, w5, w13, w2);
+        SLHDSA_SHA256_SCH(w5, w6, w14, w3);
+        SLHDSA_SHA256_SCH(w6, w7, w15, w4);
+        SLHDSA_SHA256_SCH(w7, w8, w0, w5);
+        SLHDSA_SHA256_SCH(w8, w9, w1, w6);
+        SLHDSA_SHA256_SCH(w9, w10, w2, w7);
+        SLHDSA_SHA256_SCH(w10, w11, w3, w8);
+        SLHDSA_SHA256_SCH(w11, w12, w4, w9);
+        SLHDSA_SHA256_SCH(w12, w13, w5, w10);
+        SLHDSA_SHA256_SCH(w13, w14, w6, w11);
+        SLHDSA_SHA256_SCH(w14, w15, w7, w12);
+        SLHDSA_SHA256_SCH(w15, w0, w8, w13);
     }
 
     state[0] += a;
@@ -227,6 +269,8 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
     state[7] += h;
 }
 
+#    undef SLHDSA_SHA256_SCH
+#    undef SLHDSA_SHA256_RND
 #    undef SLHDSA_s1
 #    undef SLHDSA_s0
 #    undef SLHDSA_S1
