@@ -544,18 +544,15 @@ slhdsa_wots_leaf(uint8_t       leaf[SLHDSA_N],
                  const uint8_t base_adrs[SLHDSA_ADRS_BYTES],
                  uint32_t      key_pair)
 {
-    uint8_t  nodes[SLHDSA_WOTS_CHAINS * SLHDSA_N];
-    uint8_t  adrs[SLHDSA_ADRS_BYTES];
-    uint8_t *node;
-    uint32_t i;
+    static const uint32_t digits[SLHDSA_WOTS_CHAINS] = { 0U };
+    uint8_t               nodes[SLHDSA_WOTS_CHAINS * SLHDSA_N];
+    uint32_t              i;
 
     for (i = 0U; i < SLHDSA_WOTS_CHAINS; i++) {
-        node = nodes + i * SLHDSA_N;
-        slhdsa_prf(node, hctx, sk_seed, base_adrs, SLHDSA_ADRS_WOTS_PRF, key_pair, i, 0U);
-        slhdsa_wots_chain(node, hctx, base_adrs, key_pair, i, SLHDSA_WOTS_MAX_DIGIT);
+        slhdsa_prf(nodes + i * SLHDSA_N, hctx, sk_seed, base_adrs, SLHDSA_ADRS_WOTS_PRF, key_pair,
+                   i, 0U);
     }
-    slhdsa_adrs_init(adrs, base_adrs, SLHDSA_ADRS_WOTS_PK, key_pair);
-    slhdsa_thash(leaf, hctx, adrs, nodes, sizeof nodes);
+    slhdsa_wots_pk(leaf, nodes, hctx, base_adrs, key_pair, digits);
 }
 
 static void
