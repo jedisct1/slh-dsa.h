@@ -316,13 +316,18 @@ slhdsa_sha256_update_pure_msg(slhdsa_sha256_state *st, const uint8_t *ctx, size_
 }
 
 typedef struct slhdsa_ctx {
-    uint8_t pk_seed[SLHDSA_N];
+    slhdsa_sha256_state seeded;
 } slhdsa_ctx;
 
 static void
 slhdsa_ctx_init(slhdsa_ctx *hctx, const uint8_t pk_seed[SLHDSA_N])
 {
-    memcpy(hctx->pk_seed, pk_seed, SLHDSA_N);
+    uint8_t block[64];
+
+    memset(block, 0, sizeof block);
+    memcpy(block, pk_seed, SLHDSA_N);
+    slhdsa_sha256_init(&hctx->seeded);
+    slhdsa_sha256_update(&hctx->seeded, block, sizeof block);
 }
 
 SLHDSA_INLINE void
@@ -330,12 +335,7 @@ slhdsa_thash_init(slhdsa_sha256_state *st,
                   const slhdsa_ctx    *hctx,
                   const uint8_t        adrs[SLHDSA_ADRS_BYTES])
 {
-    uint8_t block[64];
-
-    memset(block, 0, sizeof block);
-    memcpy(block, hctx->pk_seed, SLHDSA_N);
-    slhdsa_sha256_init(st);
-    slhdsa_sha256_update(st, block, sizeof block);
+    *st = hctx->seeded;
     slhdsa_sha256_update(st, adrs, SLHDSA_ADRS_BYTES);
 }
 
