@@ -73,6 +73,9 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
         (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))
 #        define SLHDSA_SHA256_ARM64
 #        include <arm_neon.h>
+#    elif defined(__x86_64__) && defined(__SHA__) && defined(__SSSE3__)
+#        define SLHDSA_SHA256_X86_64
+#        include <immintrin.h>
 #    endif
 
 #    ifdef __cplusplus
@@ -232,6 +235,93 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
 
 #        undef SLHDSA_ARM_SHA256_SCHED
 #        undef SLHDSA_ARM_SHA256_QUAD
+
+#    elif defined(SLHDSA_SHA256_X86_64)
+
+#        define SLHDSA_X86_SHA256_QUAD(abef, cdgh, m, kptr)          \
+            do {                                                     \
+                __m128i kv_;                                         \
+                __m128i wk_;                                         \
+                memcpy(&kv_, (kptr), 16U);                           \
+                wk_    = _mm_add_epi32((m), kv_);                    \
+                (cdgh) = _mm_sha256rnds2_epu32((cdgh), (abef), wk_); \
+                wk_    = _mm_srli_si128(wk_, 8);                     \
+                (abef) = _mm_sha256rnds2_epu32((abef), (cdgh), wk_); \
+            } while (0)
+#        define SLHDSA_X86_SHA256_SCHED(m0, m1, m2, m3)                \
+            do {                                                       \
+                (m0) = _mm_add_epi32(_mm_sha256msg1_epu32((m0), (m1)), \
+                                     _mm_alignr_epi8((m3), (m2), 4));  \
+                (m0) = _mm_sha256msg2_epu32((m0), (m3));               \
+            } while (0)
+
+static void
+slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
+{
+    const __m128i bswap = _mm_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3);
+    __m128i       s0, s1, abef, cdgh, abef_save, cdgh_save;
+    __m128i       m0, m1, m2, m3;
+
+    memcpy(&s0, &state[0], 16U);
+    memcpy(&s1, &state[4], 16U);
+    s0        = _mm_shuffle_epi32(s0, 0xb1);
+    s1        = _mm_shuffle_epi32(s1, 0xb1);
+    abef      = _mm_unpacklo_epi64(s1, s0);
+    cdgh      = _mm_unpackhi_epi64(s1, s0);
+    abef_save = abef;
+    cdgh_save = cdgh;
+
+    memcpy(&m0, &block[0], 16U);
+    memcpy(&m1, &block[16], 16U);
+    memcpy(&m2, &block[32], 16U);
+    memcpy(&m3, &block[48], 16U);
+    m0 = _mm_shuffle_epi8(m0, bswap);
+    m1 = _mm_shuffle_epi8(m1, bswap);
+    m2 = _mm_shuffle_epi8(m2, bswap);
+    m3 = _mm_shuffle_epi8(m3, bswap);
+
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m0, &slhdsa_sha256_k[0]);
+    SLHDSA_X86_SHA256_SCHED(m0, m1, m2, m3);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m1, &slhdsa_sha256_k[4]);
+    SLHDSA_X86_SHA256_SCHED(m1, m2, m3, m0);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m2, &slhdsa_sha256_k[8]);
+    SLHDSA_X86_SHA256_SCHED(m2, m3, m0, m1);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m3, &slhdsa_sha256_k[12]);
+    SLHDSA_X86_SHA256_SCHED(m3, m0, m1, m2);
+
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m0, &slhdsa_sha256_k[16]);
+    SLHDSA_X86_SHA256_SCHED(m0, m1, m2, m3);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m1, &slhdsa_sha256_k[20]);
+    SLHDSA_X86_SHA256_SCHED(m1, m2, m3, m0);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m2, &slhdsa_sha256_k[24]);
+    SLHDSA_X86_SHA256_SCHED(m2, m3, m0, m1);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m3, &slhdsa_sha256_k[28]);
+    SLHDSA_X86_SHA256_SCHED(m3, m0, m1, m2);
+
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m0, &slhdsa_sha256_k[32]);
+    SLHDSA_X86_SHA256_SCHED(m0, m1, m2, m3);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m1, &slhdsa_sha256_k[36]);
+    SLHDSA_X86_SHA256_SCHED(m1, m2, m3, m0);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m2, &slhdsa_sha256_k[40]);
+    SLHDSA_X86_SHA256_SCHED(m2, m3, m0, m1);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m3, &slhdsa_sha256_k[44]);
+    SLHDSA_X86_SHA256_SCHED(m3, m0, m1, m2);
+
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m0, &slhdsa_sha256_k[48]);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m1, &slhdsa_sha256_k[52]);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m2, &slhdsa_sha256_k[56]);
+    SLHDSA_X86_SHA256_QUAD(abef, cdgh, m3, &slhdsa_sha256_k[60]);
+
+    abef = _mm_add_epi32(abef, abef_save);
+    cdgh = _mm_add_epi32(cdgh, cdgh_save);
+    s0   = _mm_shuffle_epi32(_mm_unpackhi_epi64(abef, cdgh), 0xb1);
+    s1   = _mm_shuffle_epi32(_mm_unpacklo_epi64(abef, cdgh), 0xb1);
+    memcpy(&state[0], &s0, 16U);
+    memcpy(&state[4], &s1, 16U);
+}
+
+#        undef SLHDSA_X86_SHA256_SCHED
+#        undef SLHDSA_X86_SHA256_QUAD
 
 #    else
 
