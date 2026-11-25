@@ -69,12 +69,45 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
 
 #    include <string.h>
 
+#    if defined(SLHDSA_SHA256_PORTABLE) + defined(SLHDSA_SHA256_ARM64) + \
+            defined(SLHDSA_SHA256_X86_64) >                              \
+        1
+#        error \
+            "Define at most one of SLHDSA_SHA256_PORTABLE, SLHDSA_SHA256_ARM64 and SLHDSA_SHA256_X86_64."
+#    endif
+
 #    if defined(__aarch64__) && defined(__ARM_NEON) && \
         (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))
-#        define SLHDSA_SHA256_ARM64
-#        include <arm_neon.h>
+#        define SLHDSA_CAN_SHA256_ARM64
 #    elif defined(__x86_64__) && defined(__SHA__) && defined(__SSSE3__)
-#        define SLHDSA_SHA256_X86_64
+#        define SLHDSA_CAN_SHA256_X86_64
+#    endif
+
+#    if defined(SLHDSA_SHA256_ARM64)
+#        ifndef SLHDSA_CAN_SHA256_ARM64
+#            error \
+                "SLHDSA_SHA256_ARM64 requires AArch64 with SHA2 intrinsics enabled (-march=armv8-a+sha2, or -march=armv8-a+crypto on GCC < 13)."
+#        endif
+#    elif defined(SLHDSA_SHA256_X86_64)
+#        ifndef SLHDSA_CAN_SHA256_X86_64
+#            error \
+                "SLHDSA_SHA256_X86_64 requires x86_64 with SHA-NI and SSSE3 intrinsics enabled (for example -msha -mssse3)."
+#        endif
+#    elif !defined(SLHDSA_SHA256_PORTABLE)
+#        if defined(SLHDSA_CAN_SHA256_ARM64) && \
+            (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))
+#            define SLHDSA_SHA256_ARM64
+#        elif defined(SLHDSA_CAN_SHA256_X86_64) && defined(__SHA__) && defined(__SSSE3__)
+#            define SLHDSA_SHA256_X86_64
+#        endif
+#    endif
+
+#    undef SLHDSA_CAN_SHA256_X86_64
+#    undef SLHDSA_CAN_SHA256_ARM64
+
+#    if defined(SLHDSA_SHA256_ARM64)
+#        include <arm_neon.h>
+#    elif defined(SLHDSA_SHA256_X86_64)
 #        include <immintrin.h>
 #    endif
 

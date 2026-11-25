@@ -28,6 +28,8 @@ In one C or C++ source file, define `SLHDSA_IMPLEMENTATION` before including `sl
 
 And you're done :)
 
+To force a specific SHA-256 backend at compile time, define `SLHDSA_SHA256_PORTABLE`, `SLHDSA_SHA256_ARM64`, or `SLHDSA_SHA256_X86_64` alongside `SLHDSA_IMPLEMENTATION`.
+
 ## Usage
 
 `slh-dsa.h` keeps random number generation outside the core so that it stays self-contained across desktop, server, and embedded targets.
