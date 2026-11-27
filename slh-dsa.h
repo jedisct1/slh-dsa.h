@@ -21,6 +21,7 @@ extern "C" {
 #define slhdsa_RNDBYTES         16U
 #define slhdsa_BYTES            7856U
 #define slhdsa_CONTEXTBYTES_MAX 255U
+#define slhdsa_PASSES_DEFAULT   2U
 #define slhdsa_PRIMITIVE        "SLH-DSA-SHA2-128s"
 
 int slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
@@ -818,17 +819,47 @@ slhdsa_fors_leaf(uint8_t       leaf[SLHDSA_N],
     slhdsa_thash(leaf, hctx, adrs, leaf, SLHDSA_N);
 }
 
+typedef struct slhdsa_sig_writer {
+    uint8_t *sig;
+    size_t   pos;
+    uint32_t diff;
+    int      compare_only;
+    int      err;
+} slhdsa_sig_writer;
+
 static void
-slhdsa_treehash(uint8_t       root[SLHDSA_N],
-                uint8_t      *path,
-                slhdsa_ctx   *hctx,
-                const uint8_t sk_seed[SLHDSA_N],
-                const uint8_t base_adrs[SLHDSA_ADRS_BYTES],
-                uint32_t      key_pair,
-                uint32_t      signed_leaf,
-                int           is_fors)
+slhdsa_sig_write(slhdsa_sig_writer *w, const uint8_t *chunk, size_t len)
+{
+    const volatile uint8_t *s;
+    size_t                  i;
+
+    if (w->err != 0 || w->pos > slhdsa_BYTES || len > slhdsa_BYTES - w->pos) {
+        w->err = 1;
+        return;
+    }
+    if (w->compare_only == 0) {
+        memcpy(w->sig + w->pos, chunk, len);
+    } else {
+        s = (const volatile uint8_t *) (w->sig + w->pos);
+        for (i = 0U; i < len; i++) {
+            w->diff |= (uint32_t) (s[i] ^ chunk[i]);
+        }
+    }
+    w->pos += len;
+}
+
+static void
+slhdsa_treehash(uint8_t            root[SLHDSA_N],
+                slhdsa_sig_writer *writer,
+                slhdsa_ctx        *hctx,
+                const uint8_t      sk_seed[SLHDSA_N],
+                const uint8_t      base_adrs[SLHDSA_ADRS_BYTES],
+                uint32_t           key_pair,
+                uint32_t           signed_leaf,
+                int                is_fors)
 {
     uint8_t      stack[(SLHDSA_FORS_HEIGHT + 1U) * SLHDSA_N];
+    uint8_t      path[SLHDSA_FORS_HEIGHT * SLHDSA_N];
     uint8_t      tree_adrs[SLHDSA_ADRS_BYTES];
     uint8_t     *node       = stack;
     unsigned int height     = (is_fors != 0) ? SLHDSA_FORS_HEIGHT : SLHDSA_XMSS_HEIGHT;
@@ -851,7 +882,7 @@ slhdsa_treehash(uint8_t       root[SLHDSA_N],
             slhdsa_wots_leaf(node, hctx, sk_seed, base_adrs, idx);
         }
         for (z = 0U;; z++) {
-            if (path != NULL && z < height && idx == ((signed_leaf >> z) ^ 1U)) {
+            if (z < height && idx == ((signed_leaf >> z) ^ 1U)) {
                 memcpy(path + (size_t) z * SLHDSA_N, node, SLHDSA_N);
             }
             if (((i >> z) & 1U) == 0U) {
@@ -866,6 +897,9 @@ slhdsa_treehash(uint8_t       root[SLHDSA_N],
     }
 
     memcpy(root, stack, SLHDSA_N);
+    if (writer != NULL) {
+        slhdsa_sig_write(writer, path, (size_t) height * SLHDSA_N);
+    }
 }
 
 static void
@@ -894,17 +928,19 @@ slhdsa_root_from_path(uint8_t        node[SLHDSA_N],
 }
 
 static int
-slhdsa_sign_core(uint8_t        sig[slhdsa_BYTES],
-                 const uint8_t *ctx,
-                 size_t         ctxlen,
-                 const uint8_t *m,
-                 size_t         mlen,
-                 const uint8_t  sk[slhdsa_SECRETKEYBYTES],
-                 const uint8_t  opt_rand[SLHDSA_N])
+slhdsa_sign_pass(slhdsa_sig_writer *writer,
+                 const uint8_t     *ctx,
+                 size_t             ctxlen,
+                 const uint8_t     *m,
+                 size_t             mlen,
+                 const uint8_t      sk[slhdsa_SECRETKEYBYTES],
+                 const uint8_t      opt_rand[SLHDSA_N])
 {
     slhdsa_ctx          hctx;
     slhdsa_sha256_state roots_st;
+    uint8_t             r[SLHDSA_N];
     uint8_t             node[SLHDSA_N];
+    uint8_t             secret[SLHDSA_N];
     uint8_t             adrs[SLHDSA_ADRS_BYTES];
     uint8_t             sub_adrs[SLHDSA_ADRS_BYTES];
     uint32_t            fors_leaves[SLHDSA_FORS_TREES];
@@ -920,19 +956,21 @@ slhdsa_sign_core(uint8_t        sig[slhdsa_BYTES],
     unsigned int        layer;
 
     slhdsa_ctx_init(&hctx, pk_seed);
-    slhdsa_prf_msg(sig, sk_prf, opt_rand, ctx, ctxlen, m, mlen);
-    slhdsa_select_keys(fors_leaves, &tree, &key_pair, sig, pk, ctx, ctxlen, m, mlen);
-    sig += SLHDSA_N;
+    slhdsa_prf_msg(r, sk_prf, opt_rand, ctx, ctxlen, m, mlen);
+    slhdsa_sig_write(writer, r, SLHDSA_N);
+
+    slhdsa_select_keys(fors_leaves, &tree, &key_pair, r, pk, ctx, ctxlen, m, mlen);
 
     slhdsa_adrs_set_layer_tree(adrs, 0U, tree);
     slhdsa_adrs_init(sub_adrs, adrs, SLHDSA_ADRS_FORS_ROOTS, key_pair);
     slhdsa_thash_init(&roots_st, &hctx, sub_adrs);
 
     for (i = 0U; i < SLHDSA_FORS_TREES; i++) {
-        slhdsa_prf(sig, &hctx, sk_seed, adrs, SLHDSA_ADRS_FORS_PRF, key_pair, 0U, fors_leaves[i]);
-        slhdsa_treehash(node, sig + SLHDSA_N, &hctx, sk_seed, adrs, key_pair, fors_leaves[i], 1);
+        slhdsa_prf(secret, &hctx, sk_seed, adrs, SLHDSA_ADRS_FORS_PRF, key_pair, 0U,
+                   fors_leaves[i]);
+        slhdsa_sig_write(writer, secret, SLHDSA_N);
+        slhdsa_treehash(node, writer, &hctx, sk_seed, adrs, key_pair, fors_leaves[i], 1);
         slhdsa_sha256_update(&roots_st, node, SLHDSA_N);
-        sig += SLHDSA_FORS_SIGBYTES;
     }
     slhdsa_sha256_final_words(&roots_st, node, 4U);
 
@@ -941,13 +979,12 @@ slhdsa_sign_core(uint8_t        sig[slhdsa_BYTES],
         slhdsa_wots_digits(digits, node);
 
         for (i = 0U; i < SLHDSA_WOTS_CHAINS; i++) {
-            slhdsa_prf(sig, &hctx, sk_seed, adrs, SLHDSA_ADRS_WOTS_PRF, key_pair, i, 0U);
-            slhdsa_wots_chain(sig, &hctx, adrs, key_pair, i, digits[i]);
-            sig += SLHDSA_N;
+            slhdsa_prf(secret, &hctx, sk_seed, adrs, SLHDSA_ADRS_WOTS_PRF, key_pair, i, 0U);
+            slhdsa_wots_chain(secret, &hctx, adrs, key_pair, i, digits[i]);
+            slhdsa_sig_write(writer, secret, SLHDSA_N);
         }
 
-        slhdsa_treehash(node, sig, &hctx, sk_seed, adrs, key_pair, key_pair, 0);
-        sig += SLHDSA_XMSS_HEIGHT * SLHDSA_N;
+        slhdsa_treehash(node, writer, &hctx, sk_seed, adrs, key_pair, key_pair, 0);
         key_pair = (uint32_t) tree & SLHDSA_XMSS_LEAF_MASK;
         tree >>= SLHDSA_XMSS_HEIGHT;
     }
@@ -1063,9 +1100,12 @@ slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
                          const uint8_t sk[slhdsa_SECRETKEYBYTES],
                          const uint8_t rnd[slhdsa_RNDBYTES])
 {
-    const uint8_t *m   = (const uint8_t *) m_;
-    const uint8_t *ctx = (const uint8_t *) ctx_;
-    const uint8_t *opt_rand;
+    const uint8_t    *m   = (const uint8_t *) m_;
+    const uint8_t    *ctx = (const uint8_t *) ctx_;
+    const uint8_t    *opt_rand;
+    slhdsa_sig_writer writer;
+    size_t            pass;
+    int               rc;
 
     if (sig == NULL) {
         return -1;
@@ -1077,8 +1117,21 @@ slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
 
     opt_rand = (rnd != NULL) ? rnd : sk + 2U * SLHDSA_N;
 
-    if (slhdsa_sign_core(sig, ctx, ctxlen, m, mlen, sk, opt_rand) != 0 ||
-        slhdsa_verify_core(sig, ctx, ctxlen, m, mlen, sk + 2U * SLHDSA_N) != 0) {
+    for (pass = 0U; pass < slhdsa_PASSES_DEFAULT; pass++) {
+        writer.sig          = sig;
+        writer.pos          = 0U;
+        writer.diff         = 0U;
+        writer.compare_only = (pass != 0U);
+        writer.err          = 0;
+
+        rc = slhdsa_sign_pass(&writer, ctx, ctxlen, m, mlen, sk, opt_rand);
+        if (rc != 0 || writer.err != 0 || writer.pos != slhdsa_BYTES || writer.diff != 0U) {
+            slhdsa_mem_zero(sig, slhdsa_BYTES);
+            return -1;
+        }
+    }
+
+    if (slhdsa_verify_core(sig, ctx, ctxlen, m, mlen, sk + 2U * SLHDSA_N) != 0) {
         slhdsa_mem_zero(sig, slhdsa_BYTES);
         return -1;
     }
