@@ -864,6 +864,7 @@ slhdsa_treehash(uint8_t            root[SLHDSA_N],
     uint8_t     *node       = stack;
     unsigned int height     = (is_fors != 0) ? SLHDSA_FORS_HEIGHT : SLHDSA_XMSS_HEIGHT;
     uint32_t     first_leaf = (signed_leaf >> height) << height;
+    uint32_t     seen       = 0U;
     uint32_t     i;
     uint32_t     idx;
     unsigned int z;
@@ -884,6 +885,7 @@ slhdsa_treehash(uint8_t            root[SLHDSA_N],
         for (z = 0U;; z++) {
             if (z < height && idx == ((signed_leaf >> z) ^ 1U)) {
                 memcpy(path + (size_t) z * SLHDSA_N, node, SLHDSA_N);
+                seen |= (uint32_t) 1U << z;
             }
             if (((i >> z) & 1U) == 0U) {
                 break;
@@ -898,7 +900,11 @@ slhdsa_treehash(uint8_t            root[SLHDSA_N],
 
     memcpy(root, stack, SLHDSA_N);
     if (writer != NULL) {
-        slhdsa_sig_write(writer, path, (size_t) height * SLHDSA_N);
+        if (seen != ((uint32_t) 1U << height) - 1U) {
+            writer->err = 1;
+        } else {
+            slhdsa_sig_write(writer, path, (size_t) height * SLHDSA_N);
+        }
     }
 }
 
