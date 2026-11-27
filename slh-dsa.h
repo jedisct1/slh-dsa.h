@@ -22,6 +22,7 @@ extern "C" {
 #define slhdsa_BYTES            7856U
 #define slhdsa_CONTEXTBYTES_MAX 255U
 #define slhdsa_PASSES_DEFAULT   2U
+#define slhdsa_PASSES_MAX       16U
 #define slhdsa_PRIMITIVE        "SLH-DSA-SHA2-128s"
 
 int slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
@@ -43,6 +44,15 @@ int slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
                              size_t        ctxlen,
                              const uint8_t sk[slhdsa_SECRETKEYBYTES],
                              const uint8_t rnd[slhdsa_RNDBYTES]);
+
+int slhdsa_sign_detached_passes(uint8_t       sig[slhdsa_BYTES],
+                                const void   *m,
+                                size_t        mlen,
+                                const void   *ctx,
+                                size_t        ctxlen,
+                                const uint8_t sk[slhdsa_SECRETKEYBYTES],
+                                const uint8_t rnd[slhdsa_RNDBYTES],
+                                size_t        passes);
 
 int slhdsa_verify_detached(const uint8_t *sig,
                            size_t         siglen,
@@ -1098,13 +1108,14 @@ slhdsa_sk_to_pk(uint8_t pk[slhdsa_PUBLICKEYBYTES], const uint8_t sk[slhdsa_SECRE
 }
 
 int
-slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
-                         const void   *m_,
-                         size_t        mlen,
-                         const void   *ctx_,
-                         size_t        ctxlen,
-                         const uint8_t sk[slhdsa_SECRETKEYBYTES],
-                         const uint8_t rnd[slhdsa_RNDBYTES])
+slhdsa_sign_detached_passes(uint8_t       sig[slhdsa_BYTES],
+                            const void   *m_,
+                            size_t        mlen,
+                            const void   *ctx_,
+                            size_t        ctxlen,
+                            const uint8_t sk[slhdsa_SECRETKEYBYTES],
+                            const uint8_t rnd[slhdsa_RNDBYTES],
+                            size_t        passes)
 {
     const uint8_t    *m   = (const uint8_t *) m_;
     const uint8_t    *ctx = (const uint8_t *) ctx_;
@@ -1116,14 +1127,15 @@ slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
     if (sig == NULL) {
         return -1;
     }
-    if (sk == NULL || !slhdsa_is_valid_input(m, mlen, ctx, ctxlen)) {
+    if (sk == NULL || !slhdsa_is_valid_input(m, mlen, ctx, ctxlen) || passes < 1U ||
+        passes > slhdsa_PASSES_MAX) {
         slhdsa_mem_zero(sig, slhdsa_BYTES);
         return -1;
     }
 
     opt_rand = (rnd != NULL) ? rnd : sk + 2U * SLHDSA_N;
 
-    for (pass = 0U; pass < slhdsa_PASSES_DEFAULT; pass++) {
+    for (pass = 0U; pass < passes; pass++) {
         writer.sig          = sig;
         writer.pos          = 0U;
         writer.diff         = 0U;
@@ -1145,13 +1157,25 @@ slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
 }
 
 int
+slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
+                         const void   *m,
+                         size_t        mlen,
+                         const void   *ctx,
+                         size_t        ctxlen,
+                         const uint8_t sk[slhdsa_SECRETKEYBYTES],
+                         const uint8_t rnd[slhdsa_RNDBYTES])
+{
+    return slhdsa_sign_detached_passes(sig, m, mlen, ctx, ctxlen, sk, rnd, slhdsa_PASSES_DEFAULT);
+}
+
+int
 slhdsa_sign_detached(uint8_t       sig[slhdsa_BYTES],
                      const void   *m,
                      size_t        mlen,
                      const uint8_t sk[slhdsa_SECRETKEYBYTES],
                      const uint8_t rnd[slhdsa_RNDBYTES])
 {
-    return slhdsa_sign_detached_ctx(sig, m, mlen, NULL, 0U, sk, rnd);
+    return slhdsa_sign_detached_passes(sig, m, mlen, NULL, 0U, sk, rnd, slhdsa_PASSES_DEFAULT);
 }
 
 int
