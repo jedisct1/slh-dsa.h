@@ -50,7 +50,7 @@ if (slhdsa_seed_keypair(pk, sk, seed) != 0) {
 }
 
 if (slhdsa_sign_detached(sig, msg, 32, sk, rnd) != 0) {
-    /* Handle error. */
+    /* Signing or fault check failed; sig has been wiped. */
 }
 
 if (slhdsa_verify_detached(sig, sizeof sig, msg, 32, pk) != 0) {
@@ -59,3 +59,23 @@ if (slhdsa_verify_detached(sig, sizeof sig, msg, 32, pk) != 0) {
 ```
 
 To bind signatures to a domain-separation context string of up to 255 bytes, use `slhdsa_sign_detached_ctx` and `slhdsa_verify_detached_ctx`.
+
+## Fault detection
+
+In stateless hash-based signatures, verifying a signature after signing is not sufficient to defend against hardware glitches.
+
+A transient fault during an intermediate Merkle tree computation can alter a subtree root that the next hypertree layer then validly signs with its one-time WOTS+ key.
+
+The resulting faulted signature still passes verification, but signing another message through that subtree later exposes the same WOTS+ key on a second root, and this is not great.
+
+This is why both `slhdsa_sign_detached` and `slhdsa_sign_detached_ctx` run `slhdsa_PASSES_DEFAULT` (`2`) full passes over the same `rnd` (or `PK.seed` when `rnd` is `NULL`) and verify the final signature buffer before returning `0`.
+
+Callers that need a custom pass count between `1` and `slhdsa_PASSES_MAX` (`16`) can call `slhdsa_sign_detached_passes`:
+
+```c
+if (slhdsa_sign_detached_passes(sig, msg, mlen, ctx, ctxlen, sk, rnd, 3) != 0) {
+    /* Mismatch across passes or verification failure */
+}
+```
+
+Keep the output `sig` buffer private until signing returns `0`.
