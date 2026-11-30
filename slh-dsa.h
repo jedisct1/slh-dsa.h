@@ -575,6 +575,7 @@ slhdsa_sha256_update_pure_msg(slhdsa_sha256_state *st, const uint8_t *ctx, size_
 
 typedef struct slhdsa_ctx {
     slhdsa_sha256_state seeded;
+    slhdsa_sha256_state st;
 } slhdsa_ctx;
 
 static void
@@ -604,11 +605,9 @@ slhdsa_thash(uint8_t        out[SLHDSA_N],
              const uint8_t *in,
              size_t         inlen)
 {
-    slhdsa_sha256_state st;
-
-    slhdsa_thash_init(&st, hctx, adrs);
-    slhdsa_sha256_update(&st, in, inlen);
-    slhdsa_sha256_final_words(&st, out, 4U);
+    slhdsa_thash_init(&hctx->st, hctx, adrs);
+    slhdsa_sha256_update(&hctx->st, in, inlen);
+    slhdsa_sha256_final_words(&hctx->st, out, 4U);
 }
 
 SLHDSA_INLINE void
