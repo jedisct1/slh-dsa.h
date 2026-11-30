@@ -594,8 +594,10 @@ slhdsa_thash_init(slhdsa_sha256_state *st,
                   const slhdsa_ctx    *hctx,
                   const uint8_t        adrs[SLHDSA_ADRS_BYTES])
 {
-    *st = hctx->seeded;
-    slhdsa_sha256_update(st, adrs, SLHDSA_ADRS_BYTES);
+    memcpy(st->state, hctx->seeded.state, sizeof st->state);
+    st->count = (uint64_t) (64U + SLHDSA_ADRS_BYTES) << 3;
+    memcpy(st->buf, adrs, SLHDSA_ADRS_BYTES);
+    st->buf_len = SLHDSA_ADRS_BYTES;
 }
 
 static void
