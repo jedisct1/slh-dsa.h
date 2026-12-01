@@ -92,6 +92,10 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
 #        define SLHDSA_CAN_SHA256_ARM64
 #    elif defined(__x86_64__) && defined(__SHA__) && defined(__SSSE3__)
 #        define SLHDSA_CAN_SHA256_X86_64
+#    elif !defined(__clang__) && defined(_MSC_VER) && defined(_M_ARM64)
+#        define SLHDSA_CAN_SHA256_ARM64
+#    elif !defined(__clang__) && defined(_MSC_VER) && defined(_M_X64)
+#        define SLHDSA_CAN_SHA256_X86_64
 #    endif
 
 #    if defined(SLHDSA_SHA256_ARM64)
@@ -117,7 +121,11 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
 #    undef SLHDSA_CAN_SHA256_ARM64
 
 #    if defined(SLHDSA_SHA256_ARM64)
-#        include <arm_neon.h>
+#        if !defined(__clang__) && defined(_MSC_VER)
+#            include <arm64_neon.h>
+#        else
+#            include <arm_neon.h>
+#        endif
 #    elif defined(SLHDSA_SHA256_X86_64)
 #        include <immintrin.h>
 #    endif
@@ -130,12 +138,16 @@ extern "C" {
 #        define SLHDSA_INLINE static inline
 #    elif defined(__clang__) || defined(__GNUC__)
 #        define SLHDSA_INLINE static __inline__
+#    elif defined(_MSC_VER)
+#        define SLHDSA_INLINE static __inline
 #    else
 #        define SLHDSA_INLINE static
 #    endif
 
 #    if defined(__clang__) || defined(__GNUC__)
 #        define SLHDSA_NOINLINE static __attribute__((noinline))
+#    elif defined(_MSC_VER)
+#        define SLHDSA_NOINLINE static __declspec(noinline)
 #    else
 #        define SLHDSA_NOINLINE static
 #    endif
