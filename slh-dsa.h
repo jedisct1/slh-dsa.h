@@ -154,6 +154,8 @@ extern "C" {
 #    define SLHDSA_ADRS_WOTS_PRF   5U
 #    define SLHDSA_ADRS_FORS_PRF   6U
 
+static volatile uint32_t slhdsa_optblocker_u32;
+
 SLHDSA_INLINE void
 slhdsa_store32_be(uint8_t dst[4], uint32_t w)
 {
@@ -185,6 +187,25 @@ slhdsa_mem_zero(void *pnt, size_t len)
 #    if defined(__clang__) || defined(__GNUC__)
     __asm__ __volatile__("" : : "r"(pnt) : "memory");
 #    endif
+}
+
+static int
+slhdsa_ct_verify(const uint8_t *b1_, const uint8_t *b2_, size_t len)
+{
+    const volatile uint8_t *b1 = (const volatile uint8_t *) b1_;
+    const volatile uint8_t *b2 = (const volatile uint8_t *) b2_;
+    uint32_t                d  = 0U;
+    size_t                  i;
+
+    for (i = 0U; i < len; i++) {
+        d |= (uint32_t) (b1[i] ^ b2[i]);
+    }
+    d |= slhdsa_optblocker_u32;
+#    if defined(__clang__) || defined(__GNUC__)
+    __asm__ __volatile__("" : "+r"(d) :);
+#    endif
+
+    return (d == 0U) ? 0 : -1;
 }
 
 typedef struct slhdsa_sha256_state {
@@ -1008,7 +1029,7 @@ slhdsa_sign_pass(slhdsa_sig_writer *writer,
         tree >>= SLHDSA_XMSS_HEIGHT;
     }
 
-    return (memcmp(node, pk_root, SLHDSA_N) == 0) ? 0 : -1;
+    return slhdsa_ct_verify(node, pk_root, SLHDSA_N);
 }
 
 static int
@@ -1068,7 +1089,7 @@ slhdsa_verify_core(const uint8_t  sig[slhdsa_BYTES],
         tree >>= SLHDSA_XMSS_HEIGHT;
     }
 
-    return (memcmp(node, pk + SLHDSA_N, SLHDSA_N) == 0) ? 0 : -1;
+    return slhdsa_ct_verify(node, pk + SLHDSA_N, SLHDSA_N);
 }
 
 static int
