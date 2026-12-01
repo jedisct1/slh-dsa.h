@@ -134,6 +134,12 @@ extern "C" {
 #        define SLHDSA_INLINE static
 #    endif
 
+#    if defined(__clang__) || defined(__GNUC__)
+#        define SLHDSA_NOINLINE static __attribute__((noinline))
+#    else
+#        define SLHDSA_NOINLINE static
+#    endif
+
 #    define SLHDSA_N              16U
 #    define SLHDSA_D              7U
 #    define SLHDSA_XMSS_HEIGHT    9U
@@ -967,7 +973,7 @@ slhdsa_root_from_path(uint8_t        node[SLHDSA_N],
     }
 }
 
-static int
+SLHDSA_NOINLINE int
 slhdsa_sign_pass(slhdsa_sig_writer *writer,
                  const uint8_t     *ctx,
                  size_t             ctxlen,
@@ -1141,12 +1147,14 @@ slhdsa_sign_detached_passes(uint8_t       sig[slhdsa_BYTES],
                             const uint8_t rnd[slhdsa_RNDBYTES],
                             size_t        passes)
 {
-    const uint8_t    *m   = (const uint8_t *) m_;
-    const uint8_t    *ctx = (const uint8_t *) ctx_;
-    const uint8_t    *opt_rand;
-    slhdsa_sig_writer writer;
-    size_t            pass;
-    int               rc;
+    const uint8_t          *m   = (const uint8_t *) m_;
+    const uint8_t          *ctx = (const uint8_t *) ctx_;
+    const volatile uint8_t *opt_rand;
+    uint8_t                 rnd_pass[SLHDSA_N];
+    slhdsa_sig_writer       writer;
+    size_t                  pass;
+    size_t                  i;
+    int                     rc;
 
     if (sig == NULL) {
         return -1;
@@ -1160,14 +1168,19 @@ slhdsa_sign_detached_passes(uint8_t       sig[slhdsa_BYTES],
     opt_rand = (rnd != NULL) ? rnd : sk + 2U * SLHDSA_N;
 
     for (pass = 0U; pass < passes; pass++) {
+        for (i = 0U; i < SLHDSA_N; i++) {
+            rnd_pass[i] = opt_rand[i];
+        }
+
         writer.sig          = sig;
         writer.pos          = 0U;
         writer.diff         = 0U;
         writer.compare_only = (pass != 0U);
         writer.err          = 0;
 
-        rc = slhdsa_sign_pass(&writer, ctx, ctxlen, m, mlen, sk, opt_rand);
-        if (rc != 0 || writer.err != 0 || writer.pos != slhdsa_BYTES || writer.diff != 0U) {
+        rc = slhdsa_sign_pass(&writer, ctx, ctxlen, m, mlen, sk, rnd_pass);
+        if (rc != 0 || writer.err != 0 || writer.pos != slhdsa_BYTES ||
+            ((writer.diff | slhdsa_optblocker_u32) != 0U)) {
             slhdsa_mem_zero(sig, slhdsa_BYTES);
             return -1;
         }
