@@ -87,21 +87,47 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
             "Define at most one of SLHDSA_SHA256_PORTABLE, SLHDSA_SHA256_ARM64 and SLHDSA_SHA256_X86_64."
 #    endif
 
-#    if defined(__aarch64__) && defined(__ARM_NEON) && \
-        (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))
-#        define SLHDSA_CAN_SHA256_ARM64
-#    elif defined(__x86_64__) && defined(__SHA__) && defined(__SSSE3__)
-#        define SLHDSA_CAN_SHA256_X86_64
-#    elif !defined(__clang__) && defined(_MSC_VER) && defined(_M_ARM64)
-#        define SLHDSA_CAN_SHA256_ARM64
-#    elif !defined(__clang__) && defined(_MSC_VER) && defined(_M_X64)
-#        define SLHDSA_CAN_SHA256_X86_64
+#    if !defined(__TINYC__) && !defined(__COMPCERT__) && !defined(__PCC__) &&      \
+        !defined(__NWCC__) && !defined(__KEFIRCC__) && !defined(__EMSCRIPTEN__) && \
+        !defined(_M_ARM64EC) && !defined(__arm64ec__)
+
+#        if (defined(__aarch64__) || defined(_M_ARM64)) && !defined(__AARCH64EB__) && \
+            !defined(__BIG_ENDIAN__) &&                                               \
+            (defined(__AARCH64EL__) || defined(_M_ARM64) ||                           \
+             (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) &&          \
+              (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)))
+#            if defined(__ARM_NEON) &&                                                 \
+                ((defined(__clang__) && __clang_major__ >= 4 &&                        \
+                  (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))) ||   \
+                 (!defined(__clang__) && defined(__GNUC__) &&                          \
+                  ((__GNUC__ >= 13 &&                                                  \
+                    (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))) || \
+                   (__GNUC__ >= 5 && defined(__ARM_FEATURE_CRYPTO)))))
+#                define SLHDSA_CAN_SHA256_ARM64
+#            elif !defined(__clang__) && defined(_MSC_VER) && _MSC_VER >= 1920 && defined(_M_ARM64)
+#                define SLHDSA_CAN_SHA256_ARM64
+#            endif
+#        endif
+
+#        if defined(__x86_64__) || defined(__amd64__) || defined(_M_X64)
+#            if ((defined(__clang__) && __clang_major__ >= 4) ||                            \
+                 (defined(__INTEL_COMPILER) && __INTEL_COMPILER >= 1600) ||                 \
+                 defined(__INTEL_LLVM_COMPILER) ||                                          \
+                 (!defined(__clang__) && !defined(__INTEL_COMPILER) && defined(__GNUC__) && \
+                  (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9)))) &&             \
+                defined(__SHA__) && defined(__SSSE3__)
+#                define SLHDSA_CAN_SHA256_X86_64
+#            elif !defined(__clang__) && defined(_MSC_VER) && _MSC_VER >= 1920 && defined(_M_X64)
+#                define SLHDSA_CAN_SHA256_X86_64
+#            endif
+#        endif
+
 #    endif
 
 #    if defined(SLHDSA_SHA256_ARM64)
 #        ifndef SLHDSA_CAN_SHA256_ARM64
 #            error \
-                "SLHDSA_SHA256_ARM64 requires AArch64 with SHA2 intrinsics enabled (-march=armv8-a+sha2, or -march=armv8-a+crypto on GCC < 13)."
+                "SLHDSA_SHA256_ARM64 requires little-endian AArch64 with SHA2 intrinsics enabled (-march=armv8-a+sha2, or -march=armv8-a+crypto on GCC < 13)."
 #        endif
 #    elif defined(SLHDSA_SHA256_X86_64)
 #        ifndef SLHDSA_CAN_SHA256_X86_64
