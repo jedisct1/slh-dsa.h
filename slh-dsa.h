@@ -15,6 +15,12 @@
 extern "C" {
 #endif
 
+#if defined(__clang__) || defined(__GNUC__)
+#    define SLHDSA_WARN_UNUSED_RESULT __attribute__((warn_unused_result))
+#else
+#    define SLHDSA_WARN_UNUSED_RESULT
+#endif
+
 #define slhdsa_PUBLICKEYBYTES   32U
 #define slhdsa_SECRETKEYBYTES   64U
 #define slhdsa_SEEDBYTES        48U
@@ -27,7 +33,7 @@ extern "C" {
 
 int slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
                         uint8_t       sk[slhdsa_SECRETKEYBYTES],
-                        const uint8_t seed[slhdsa_SEEDBYTES]);
+                        const uint8_t seed[slhdsa_SEEDBYTES]) SLHDSA_WARN_UNUSED_RESULT;
 
 void slhdsa_sk_to_pk(uint8_t pk[slhdsa_PUBLICKEYBYTES], const uint8_t sk[slhdsa_SECRETKEYBYTES]);
 
@@ -35,7 +41,7 @@ int slhdsa_sign_detached(uint8_t       sig[slhdsa_BYTES],
                          const void   *m,
                          size_t        mlen,
                          const uint8_t sk[slhdsa_SECRETKEYBYTES],
-                         const uint8_t rnd[slhdsa_RNDBYTES]);
+                         const uint8_t rnd[slhdsa_RNDBYTES]) SLHDSA_WARN_UNUSED_RESULT;
 
 int slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
                              const void   *m,
@@ -43,7 +49,7 @@ int slhdsa_sign_detached_ctx(uint8_t       sig[slhdsa_BYTES],
                              const void   *ctx,
                              size_t        ctxlen,
                              const uint8_t sk[slhdsa_SECRETKEYBYTES],
-                             const uint8_t rnd[slhdsa_RNDBYTES]);
+                             const uint8_t rnd[slhdsa_RNDBYTES]) SLHDSA_WARN_UNUSED_RESULT;
 
 int slhdsa_sign_detached_passes(uint8_t       sig[slhdsa_BYTES],
                                 const void   *m,
@@ -52,13 +58,13 @@ int slhdsa_sign_detached_passes(uint8_t       sig[slhdsa_BYTES],
                                 size_t        ctxlen,
                                 const uint8_t sk[slhdsa_SECRETKEYBYTES],
                                 const uint8_t rnd[slhdsa_RNDBYTES],
-                                size_t        passes);
+                                size_t        passes) SLHDSA_WARN_UNUSED_RESULT;
 
 int slhdsa_verify_detached(const uint8_t *sig,
                            size_t         siglen,
                            const void    *m,
                            size_t         mlen,
-                           const uint8_t  pk[slhdsa_PUBLICKEYBYTES]);
+                           const uint8_t  pk[slhdsa_PUBLICKEYBYTES]) SLHDSA_WARN_UNUSED_RESULT;
 
 int slhdsa_verify_detached_ctx(const uint8_t *sig,
                                size_t         siglen,
@@ -66,7 +72,7 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
                                size_t         mlen,
                                const void    *ctx,
                                size_t         ctxlen,
-                               const uint8_t  pk[slhdsa_PUBLICKEYBYTES]);
+                               const uint8_t  pk[slhdsa_PUBLICKEYBYTES]) SLHDSA_WARN_UNUSED_RESULT;
 
 #ifdef __cplusplus
 }
