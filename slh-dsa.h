@@ -160,6 +160,8 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
 extern "C" {
 #    endif
 
+#    define SLHDSA_COMPILER_ASSERT(X) (void) sizeof(char[(X) ? 1 : -1])
+
 #    if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
 #        define SLHDSA_INLINE static inline
 #    elif defined(__clang__) || defined(__GNUC__)
@@ -1100,6 +1102,9 @@ slhdsa_verify_core(const uint8_t  sig[slhdsa_BYTES],
     unsigned int        i;
     unsigned int        layer;
 
+    SLHDSA_COMPILER_ASSERT(slhdsa_BYTES == SLHDSA_N + SLHDSA_FORS_TREES * SLHDSA_FORS_SIGBYTES +
+                                               SLHDSA_D * SLHDSA_XMSS_SIGBYTES);
+
     slhdsa_ctx_init(&hctx, pk);
     slhdsa_select_keys(fors_leaves, &tree, &key_pair, r, pk, ctx, ctxlen, m, mlen);
 
@@ -1151,6 +1156,10 @@ slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
     slhdsa_ctx hctx;
     uint8_t    adrs[SLHDSA_ADRS_BYTES];
     uint8_t    root[SLHDSA_N];
+
+    SLHDSA_COMPILER_ASSERT(slhdsa_SEEDBYTES == 3U * SLHDSA_N);
+    SLHDSA_COMPILER_ASSERT(slhdsa_PUBLICKEYBYTES == 2U * SLHDSA_N);
+    SLHDSA_COMPILER_ASSERT(slhdsa_SECRETKEYBYTES == 4U * SLHDSA_N);
 
     if (pk == NULL || sk == NULL || seed == NULL) {
         return -1;
