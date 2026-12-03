@@ -6,6 +6,15 @@
  * https://github.com/jedisct1/slh-dsa.h
  *
  * In exactly one C or C++ file, define SLHDSA_IMPLEMENTATION before including this header.
+ *
+ * Seeds must be random, and `rnd` should be different random bytes for every signature.
+ * If `rnd` is NULL, signing the same message always gives the same signature.
+ *
+ * Functions return 0 on success, and -1 on error.
+ * Don't share a signature until signing has succeeded.
+ *
+ * Empty messages and contexts can be NULL.
+ * Inputs and outputs must not overlap.
  */
 
 #include <stddef.h>
