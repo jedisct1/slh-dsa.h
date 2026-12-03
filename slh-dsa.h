@@ -95,11 +95,20 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
 
 #    include <string.h>
 
-#    if defined(SLHDSA_SHA256_PORTABLE) + defined(SLHDSA_SHA256_ARM64) + \
-            defined(SLHDSA_SHA256_X86_64) >                              \
+/*
+ * To use your own SHA-256 implementation, define SLHDSA_SHA256_CUSTOM and, before including this file,
+ * Provide a `slhdsa_sha256_state` type and these functions.
+ * Copying a state with `=` must create an independent copy.
+ *
+ * void slhdsa_sha256_init(slhdsa_sha256_state *st);
+ * void slhdsa_sha256_update(slhdsa_sha256_state *st, const uint8_t *in, size_t inlen);
+ * void slhdsa_sha256_final(slhdsa_sha256_state *st, uint8_t out[32]);
+ */
+#    if defined(SLHDSA_SHA256_PORTABLE) + defined(SLHDSA_SHA256_ARM64) +    \
+            defined(SLHDSA_SHA256_X86_64) + defined(SLHDSA_SHA256_CUSTOM) > \
         1
 #        error \
-            "Define at most one of SLHDSA_SHA256_PORTABLE, SLHDSA_SHA256_ARM64 and SLHDSA_SHA256_X86_64."
+            "Define at most one of SLHDSA_SHA256_PORTABLE, SLHDSA_SHA256_ARM64, SLHDSA_SHA256_X86_64 and SLHDSA_SHA256_CUSTOM."
 #    endif
 
 #    if !defined(__TINYC__) && !defined(__COMPCERT__) && !defined(__PCC__) &&      \
@@ -149,7 +158,7 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
 #            error \
                 "SLHDSA_SHA256_X86_64 requires x86_64 with SHA-NI and SSSE3 intrinsics enabled (for example -msha -mssse3)."
 #        endif
-#    elif !defined(SLHDSA_SHA256_PORTABLE)
+#    elif !defined(SLHDSA_SHA256_PORTABLE) && !defined(SLHDSA_SHA256_CUSTOM)
 #        if defined(SLHDSA_CAN_SHA256_ARM64) && \
             (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))
 #            define SLHDSA_SHA256_ARM64
@@ -269,6 +278,8 @@ slhdsa_ct_verify(const uint8_t *b1_, const uint8_t *b2_, size_t len)
     return (d == 0U) ? 0 : -1;
 }
 
+#    ifndef SLHDSA_SHA256_CUSTOM
+
 typedef struct slhdsa_sha256_state {
     uint32_t state[8];
     uint64_t count;
@@ -292,20 +303,20 @@ static const uint32_t slhdsa_sha256_k[64] = {
     0xc67178f2U
 };
 
-#    if defined(SLHDSA_SHA256_ARM64)
+#        if defined(SLHDSA_SHA256_ARM64)
 
-#        define SLHDSA_ARM_SHA256_QUAD(s0, s1, m, kptr)           \
-            do {                                                  \
-                uint32x4_t t0_ = vaddq_u32((m), vld1q_u32(kptr)); \
-                uint32x4_t t1_ = (s0);                            \
-                (s0)           = vsha256hq_u32((s0), (s1), t0_);  \
-                (s1)           = vsha256h2q_u32((s1), t1_, t0_);  \
-            } while (0)
-#        define SLHDSA_ARM_SHA256_SCHED(m0, m1, m2, m3)   \
-            do {                                          \
-                (m0) = vsha256su0q_u32((m0), (m1));       \
-                (m0) = vsha256su1q_u32((m0), (m2), (m3)); \
-            } while (0)
+#            define SLHDSA_ARM_SHA256_QUAD(s0, s1, m, kptr)           \
+                do {                                                  \
+                    uint32x4_t t0_ = vaddq_u32((m), vld1q_u32(kptr)); \
+                    uint32x4_t t1_ = (s0);                            \
+                    (s0)           = vsha256hq_u32((s0), (s1), t0_);  \
+                    (s1)           = vsha256h2q_u32((s1), t1_, t0_);  \
+                } while (0)
+#            define SLHDSA_ARM_SHA256_SCHED(m0, m1, m2, m3)   \
+                do {                                          \
+                    (m0) = vsha256su0q_u32((m0), (m1));       \
+                    (m0) = vsha256su1q_u32((m0), (m2), (m3)); \
+                } while (0)
 
 static void
 slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
@@ -359,27 +370,27 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
     vst1q_u32(&state[4], vaddq_u32(s1, s1_save));
 }
 
-#        undef SLHDSA_ARM_SHA256_SCHED
-#        undef SLHDSA_ARM_SHA256_QUAD
+#            undef SLHDSA_ARM_SHA256_SCHED
+#            undef SLHDSA_ARM_SHA256_QUAD
 
-#    elif defined(SLHDSA_SHA256_X86_64)
+#        elif defined(SLHDSA_SHA256_X86_64)
 
-#        define SLHDSA_X86_SHA256_QUAD(abef, cdgh, m, kptr)          \
-            do {                                                     \
-                __m128i kv_;                                         \
-                __m128i wk_;                                         \
-                memcpy(&kv_, (kptr), 16U);                           \
-                wk_    = _mm_add_epi32((m), kv_);                    \
-                (cdgh) = _mm_sha256rnds2_epu32((cdgh), (abef), wk_); \
-                wk_    = _mm_srli_si128(wk_, 8);                     \
-                (abef) = _mm_sha256rnds2_epu32((abef), (cdgh), wk_); \
-            } while (0)
-#        define SLHDSA_X86_SHA256_SCHED(m0, m1, m2, m3)                \
-            do {                                                       \
-                (m0) = _mm_add_epi32(_mm_sha256msg1_epu32((m0), (m1)), \
-                                     _mm_alignr_epi8((m3), (m2), 4));  \
-                (m0) = _mm_sha256msg2_epu32((m0), (m3));               \
-            } while (0)
+#            define SLHDSA_X86_SHA256_QUAD(abef, cdgh, m, kptr)          \
+                do {                                                     \
+                    __m128i kv_;                                         \
+                    __m128i wk_;                                         \
+                    memcpy(&kv_, (kptr), 16U);                           \
+                    wk_    = _mm_add_epi32((m), kv_);                    \
+                    (cdgh) = _mm_sha256rnds2_epu32((cdgh), (abef), wk_); \
+                    wk_    = _mm_srli_si128(wk_, 8);                     \
+                    (abef) = _mm_sha256rnds2_epu32((abef), (cdgh), wk_); \
+                } while (0)
+#            define SLHDSA_X86_SHA256_SCHED(m0, m1, m2, m3)                \
+                do {                                                       \
+                    (m0) = _mm_add_epi32(_mm_sha256msg1_epu32((m0), (m1)), \
+                                         _mm_alignr_epi8((m3), (m2), 4));  \
+                    (m0) = _mm_sha256msg2_epu32((m0), (m3));               \
+                } while (0)
 
 static void
 slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
@@ -446,10 +457,10 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
     memcpy(&state[4], &s1, 16U);
 }
 
-#        undef SLHDSA_X86_SHA256_SCHED
-#        undef SLHDSA_X86_SHA256_QUAD
+#            undef SLHDSA_X86_SHA256_SCHED
+#            undef SLHDSA_X86_SHA256_QUAD
 
-#    else
+#        else
 
 SLHDSA_INLINE uint32_t
 slhdsa_rotr32(uint32_t x, unsigned int b)
@@ -467,19 +478,20 @@ slhdsa_load32_be(const uint8_t src[4])
     return w;
 }
 
-#        define SLHDSA_S0(x) \
-            (slhdsa_rotr32((x), 2U) ^ slhdsa_rotr32((x), 13U) ^ slhdsa_rotr32((x), 22U))
-#        define SLHDSA_S1(x) \
-            (slhdsa_rotr32((x), 6U) ^ slhdsa_rotr32((x), 11U) ^ slhdsa_rotr32((x), 25U))
-#        define SLHDSA_s0(x) (slhdsa_rotr32((x), 7U) ^ slhdsa_rotr32((x), 18U) ^ ((x) >> 3))
-#        define SLHDSA_s1(x) (slhdsa_rotr32((x), 17U) ^ slhdsa_rotr32((x), 19U) ^ ((x) >> 10))
-#        define SLHDSA_SHA256_RND(a, b, c, d, e, f, g, h, wj, kj)                              \
-            do {                                                                               \
-                uint32_t t1_ = (h) + SLHDSA_S1(e) + (((e) & ((f) ^ (g))) ^ (g)) + (kj) + (wj); \
-                (d) += t1_;                                                                    \
-                (h) = t1_ + SLHDSA_S0(a) + (((a) & ((b) | (c))) | ((b) & (c)));                \
-            } while (0)
-#        define SLHDSA_SHA256_SCH(w0, w1, w9, w14) ((w0) += SLHDSA_s1(w14) + (w9) + SLHDSA_s0(w1))
+#            define SLHDSA_S0(x) \
+                (slhdsa_rotr32((x), 2U) ^ slhdsa_rotr32((x), 13U) ^ slhdsa_rotr32((x), 22U))
+#            define SLHDSA_S1(x) \
+                (slhdsa_rotr32((x), 6U) ^ slhdsa_rotr32((x), 11U) ^ slhdsa_rotr32((x), 25U))
+#            define SLHDSA_s0(x) (slhdsa_rotr32((x), 7U) ^ slhdsa_rotr32((x), 18U) ^ ((x) >> 3))
+#            define SLHDSA_s1(x) (slhdsa_rotr32((x), 17U) ^ slhdsa_rotr32((x), 19U) ^ ((x) >> 10))
+#            define SLHDSA_SHA256_RND(a, b, c, d, e, f, g, h, wj, kj)                              \
+                do {                                                                               \
+                    uint32_t t1_ = (h) + SLHDSA_S1(e) + (((e) & ((f) ^ (g))) ^ (g)) + (kj) + (wj); \
+                    (d) += t1_;                                                                    \
+                    (h) = t1_ + SLHDSA_S0(a) + (((a) & ((b) | (c))) | ((b) & (c)));                \
+                } while (0)
+#            define SLHDSA_SHA256_SCH(w0, w1, w9, w14) \
+                ((w0) += SLHDSA_s1(w14) + (w9) + SLHDSA_s0(w1))
 
 static void
 slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
@@ -563,14 +575,14 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
     state[7] += h;
 }
 
-#        undef SLHDSA_SHA256_SCH
-#        undef SLHDSA_SHA256_RND
-#        undef SLHDSA_s1
-#        undef SLHDSA_s0
-#        undef SLHDSA_S1
-#        undef SLHDSA_S0
+#            undef SLHDSA_SHA256_SCH
+#            undef SLHDSA_SHA256_RND
+#            undef SLHDSA_s1
+#            undef SLHDSA_s0
+#            undef SLHDSA_S1
+#            undef SLHDSA_S0
 
-#    endif
+#        endif
 
 static void
 slhdsa_sha256_init(slhdsa_sha256_state *st)
@@ -638,6 +650,19 @@ slhdsa_sha256_final_words(slhdsa_sha256_state *st, uint8_t *out, unsigned int wo
     }
 }
 
+#    else
+
+static void
+slhdsa_sha256_final_words(slhdsa_sha256_state *st, uint8_t *out, unsigned int words)
+{
+    uint8_t digest[32];
+
+    slhdsa_sha256_final(st, digest);
+    memcpy(out, digest, words * 4U);
+}
+
+#    endif
+
 static void
 slhdsa_sha256_update_pure_msg(slhdsa_sha256_state *st, const uint8_t *ctx, size_t ctxlen,
                               const uint8_t *m, size_t mlen)
@@ -658,6 +683,9 @@ slhdsa_sha256_update_pure_msg(slhdsa_sha256_state *st, const uint8_t *ctx, size_
 typedef struct slhdsa_ctx {
     slhdsa_sha256_state seeded;
     slhdsa_sha256_state st;
+#    ifdef SLHDSA_SHA256_CUSTOM
+    uint8_t digest[32];
+#    endif
 } slhdsa_ctx;
 
 static void
@@ -676,10 +704,15 @@ slhdsa_thash_init(slhdsa_sha256_state *st,
                   const slhdsa_ctx    *hctx,
                   const uint8_t        adrs[SLHDSA_ADRS_BYTES])
 {
+#    ifdef SLHDSA_SHA256_CUSTOM
+    *st = hctx->seeded;
+    slhdsa_sha256_update(st, adrs, SLHDSA_ADRS_BYTES);
+#    else
     memcpy(st->state, hctx->seeded.state, sizeof st->state);
     st->count = (uint64_t) (64U + SLHDSA_ADRS_BYTES) << 3;
     memcpy(st->buf, adrs, SLHDSA_ADRS_BYTES);
     st->buf_len = SLHDSA_ADRS_BYTES;
+#    endif
 }
 
 static void
@@ -691,7 +724,12 @@ slhdsa_thash(uint8_t        out[SLHDSA_N],
 {
     slhdsa_thash_init(&hctx->st, hctx, adrs);
     slhdsa_sha256_update(&hctx->st, in, inlen);
+#    ifdef SLHDSA_SHA256_CUSTOM
+    slhdsa_sha256_final(&hctx->st, hctx->digest);
+    memcpy(out, hctx->digest, SLHDSA_N);
+#    else
     slhdsa_sha256_final_words(&hctx->st, out, 4U);
+#    endif
 }
 
 SLHDSA_INLINE void

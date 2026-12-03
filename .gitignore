@@ -15,5 +15,6 @@
 .swival/
 NOTES.md
 tests/tests
+tests/tests_custom
 tests/tests_portable
 tmp/

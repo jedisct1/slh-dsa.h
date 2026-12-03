@@ -30,6 +30,37 @@ And you're done :)
 
 To force a specific SHA-256 backend at compile time (for testing or on compilers such as MSVC that do not predefine SHA target macros), define `SLHDSA_SHA256_PORTABLE`, `SLHDSA_SHA256_ARM64`, or `SLHDSA_SHA256_X86_64` alongside `SLHDSA_IMPLEMENTATION`.
 
+## Using your own SHA-256 implementation
+
+If your application already has a SHA-256 implementation, `slh-dsa.h` can use it instead of its own.
+
+Define `SLHDSA_SHA256_CUSTOM` and provide a state type and three functions before including the header.
+
+With libsodium, this is all you need:
+
+```c
+#include <sodium.h>
+
+#define slhdsa_sha256_state  crypto_hash_sha256_state
+#define slhdsa_sha256_init   crypto_hash_sha256_init
+#define slhdsa_sha256_update crypto_hash_sha256_update
+#define slhdsa_sha256_final  crypto_hash_sha256_final
+
+#define SLHDSA_SHA256_CUSTOM
+#define SLHDSA_IMPLEMENTATION
+#include "slh-dsa.h"
+```
+
+With other libraries, write the functions yourself:
+
+```c
+typedef SHA256_CTX slhdsa_sha256_state;
+
+static void slhdsa_sha256_init(slhdsa_sha256_state *st) { SHA256_Init(st); }
+static void slhdsa_sha256_update(slhdsa_sha256_state *st, const uint8_t *in, size_t inlen) { SHA256_Update(st, in, inlen); }
+static void slhdsa_sha256_final(slhdsa_sha256_state *st, uint8_t out[32]) { SHA256_Final(out, st); }
+```
+
 ## Usage
 
 `slh-dsa.h` keeps random number generation outside the core so that it stays self-contained across desktop, server, and embedded targets.
