@@ -1,4 +1,7 @@
 /*
+ * SLH-DSA-SHA2-128s signatures (FIPS 205)
+ * https://github.com/jedisct1/slh-dsa.h
+ *
  * ISC License
  *
  * Copyright (c) 2026
@@ -19,22 +22,6 @@
  */
 #ifndef slhdsa_H
 #define slhdsa_H
-
-/*
- * SLH-DSA-SHA2-128s signatures (FIPS 205)
- * https://github.com/jedisct1/slh-dsa.h
- *
- * In exactly one C or C++ file, define SLHDSA_IMPLEMENTATION before including this header.
- *
- * Seeds must be random, and `rnd` should be different random bytes for every signature.
- * If `rnd` is NULL, signing the same message always gives the same signature.
- *
- * Functions return 0 on success, and -1 on error.
- * Don't share a signature until signing has succeeded.
- *
- * Empty messages and contexts can be NULL.
- * Inputs and outputs must not overlap.
- */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -115,9 +102,9 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
 #    include <string.h>
 
 /*
- * To use your own SHA-256 implementation, define SLHDSA_SHA256_CUSTOM and, before including this file,
- * Provide a `slhdsa_sha256_state` type and these functions.
- * Copying a state with `=` must create an independent copy.
+ * To use your own SHA-256 implementation, define SLHDSA_SHA256_CUSTOM and, before including this
+ * file, Provide a `slhdsa_sha256_state` type and these functions. Copying a state with `=` must
+ * create an independent copy.
  *
  * void slhdsa_sha256_init(slhdsa_sha256_state *st);
  * void slhdsa_sha256_update(slhdsa_sha256_state *st, const uint8_t *in, size_t inlen);
