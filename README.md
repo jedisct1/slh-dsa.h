@@ -6,16 +6,18 @@ It uses no dynamic memory allocation, compiles to about 7 KB of code (x86_64, aa
 
 ## Constants
 
-+---------------------------+-------+-------------------------------------------+
-| Constant                  | Bytes | Description                               |
-+---------------------------+-------+-------------------------------------------+
-| slhdsa_PUBLICKEYBYTES     |    32 | Public key (PK.seed || PK.root)           |
-| slhdsa_SECRETKEYBYTES     |    64 | Secret key (SK.seed || SK.prf || PK)      |
-| slhdsa_SEEDBYTES          |    48 | Secret seed for key generation            |
-| slhdsa_RNDBYTES           |    16 | Optional per-signature randomness         |
-| slhdsa_BYTES              |  7856 | Detached signature                        |
-| slhdsa_CONTEXTBYTES_MAX   |   255 | Maximum FIPS 205 context string length    |
-+---------------------------+-------+-------------------------------------------+
+```text
++---------------------------+-------+----------------------------------------+
+| Constant                  | Bytes | Description                            |
++---------------------------+-------+----------------------------------------+
+| slhdsa_PUBLICKEYBYTES     |    32 | Public key (PK.seed || PK.root)        |
+| slhdsa_SECRETKEYBYTES     |    64 | Secret key (SK.seed || SK.prf || PK)   |
+| slhdsa_SEEDBYTES          |    48 | Secret seed for key generation         |
+| slhdsa_RNDBYTES           |    16 | Optional per-signature randomness      |
+| slhdsa_BYTES              |  7856 | Detached signature                     |
+| slhdsa_CONTEXTBYTES_MAX   |   255 | Maximum FIPS 205 context string length |
++---------------------------+-------+----------------------------------------+
+```
 
 ## Integration
 
