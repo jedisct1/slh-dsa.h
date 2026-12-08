@@ -46,6 +46,12 @@ extern "C" {
 #define slhdsa_PASSES_MAX       16U
 #define slhdsa_PRIMITIVE        "SLH-DSA-SHA2-128s"
 
+/*
+ * Detects SHA-256 CPU instructions.
+ * Multithreaded programs should call it before starting threads.
+ */
+void slhdsa_init(void);
+
 int slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
                         uint8_t       sk[slhdsa_SECRETKEYBYTES],
                         const uint8_t seed[slhdsa_SEEDBYTES]) SLHDSA_WARN_UNUSED_RESULT;
@@ -126,29 +132,34 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
             (defined(__AARCH64EL__) || defined(_M_ARM64) ||                           \
              (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) &&          \
               (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)))
-#            if defined(__ARM_NEON) &&                                                 \
-                ((defined(__clang__) && __clang_major__ >= 4 &&                        \
-                  (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))) ||   \
-                 (!defined(__clang__) && defined(__GNUC__) &&                          \
-                  ((__GNUC__ >= 13 &&                                                  \
-                    (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))) || \
-                   (__GNUC__ >= 5 && defined(__ARM_FEATURE_CRYPTO)))))
+#            if !defined(__clang__) && defined(_MSC_VER) && _MSC_VER >= 1920
 #                define SLHDSA_CAN_SHA256_ARM64
-#            elif !defined(__clang__) && defined(_MSC_VER) && _MSC_VER >= 1920 && defined(_M_ARM64)
-#                define SLHDSA_CAN_SHA256_ARM64
+#            elif defined(__ARM_NEON) && defined(__has_include) &&                    \
+                ((defined(__clang__) && __clang_major__ >= 16) ||                     \
+                 (!defined(__clang__) && !defined(__NVCOMPILER) && !defined(__PGI) && \
+                  defined(__GNUC__) && __GNUC__ >= 6))
+#                if __has_include(<arm_neon.h>)
+#                    define SLHDSA_CAN_SHA256_ARM64
+#                endif
 #            endif
 #        endif
 
 #        if defined(__x86_64__) || defined(__amd64__) || defined(_M_X64)
-#            if ((defined(__clang__) && __clang_major__ >= 4) ||                            \
-                 (defined(__INTEL_COMPILER) && __INTEL_COMPILER >= 1600) ||                 \
-                 defined(__INTEL_LLVM_COMPILER) ||                                          \
-                 (!defined(__clang__) && !defined(__INTEL_COMPILER) && defined(__GNUC__) && \
-                  (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 9)))) &&             \
-                defined(__SHA__) && defined(__SSSE3__)
+#            if !defined(__clang__) && !defined(__INTEL_COMPILER) && defined(_MSC_VER) && \
+                _MSC_VER >= 1920
 #                define SLHDSA_CAN_SHA256_X86_64
-#            elif !defined(__clang__) && defined(_MSC_VER) && _MSC_VER >= 1920 && defined(_M_X64)
-#                define SLHDSA_CAN_SHA256_X86_64
+#            elif defined(__SSE2__) && defined(__has_include) && defined(__STDC_HOSTED__) && \
+                __STDC_HOSTED__ && !defined(__clang__) && !defined(__INTEL_COMPILER) &&      \
+                !defined(__NVCOMPILER) && !defined(__PGI) && defined(__GNUC__) && __GNUC__ >= 5
+#                if __has_include(<immintrin.h>)
+#                    define SLHDSA_CAN_SHA256_X86_64
+#                endif
+#            elif defined(__SSE2__) && defined(__has_include) && defined(__STDC_HOSTED__) && \
+                __STDC_HOSTED__ && !defined(__SCE__) && defined(__clang__) &&                \
+                __clang_major__ >= (defined(_MSC_VER) ? 19 : 9)
+#                if __has_include(<immintrin.h>) && __has_extension(gnu_asm)
+#                    define SLHDSA_CAN_SHA256_X86_64
+#                endif
 #            endif
 #        endif
 
@@ -157,19 +168,33 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
 #    if defined(SLHDSA_SHA256_ARM64)
 #        ifndef SLHDSA_CAN_SHA256_ARM64
 #            error \
-                "SLHDSA_SHA256_ARM64 requires little-endian AArch64 with SHA2 intrinsics enabled (-march=armv8-a+sha2, or -march=armv8-a+crypto on GCC < 13)."
+                "SLHDSA_SHA256_ARM64 needs little-endian AArch64 and GCC 6, Clang 16 or MSVC 2019 or later."
 #        endif
 #    elif defined(SLHDSA_SHA256_X86_64)
 #        ifndef SLHDSA_CAN_SHA256_X86_64
-#            error \
-                "SLHDSA_SHA256_X86_64 requires x86_64 with SHA-NI and SSSE3 intrinsics enabled (for example -msha -mssse3)."
+#            error "SLHDSA_SHA256_X86_64 needs x86_64 and GCC 5, Clang 9 or MSVC 2019 or later."
 #        endif
 #    elif !defined(SLHDSA_SHA256_PORTABLE) && !defined(SLHDSA_SHA256_CUSTOM)
-#        if defined(SLHDSA_CAN_SHA256_ARM64) && \
-            (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))
-#            define SLHDSA_SHA256_ARM64
-#        elif defined(SLHDSA_CAN_SHA256_X86_64) && defined(__SHA__) && defined(__SSSE3__)
+#        if defined(SLHDSA_CAN_SHA256_ARM64)
+/* Already enabled, or on Apple, where all 64-bit CPUs have them */
+#            if defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO) ||       \
+                (defined(__APPLE__) && defined(__STDC_HOSTED__) && __STDC_HOSTED__ && \
+                 (defined(__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__) ||                 \
+                  defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)))
+#                define SLHDSA_SHA256_ARM64
+#            elif defined(__linux__) && !defined(__UCLIBC__) && defined(__STDC_HOSTED__) && \
+                __STDC_HOSTED__ && defined(__has_include)
+#                if __has_include(<sys/auxv.h>)
+#                    include <sys/auxv.h>
+#                    define SLHDSA_SHA256_ARM64
+#                    define SLHDSA_SHA256_DISPATCH
+#                endif
+#            endif
+#        elif defined(SLHDSA_CAN_SHA256_X86_64)
 #            define SLHDSA_SHA256_X86_64
+#            if !defined(__SHA__) || !defined(__SSSE3__)
+#                define SLHDSA_SHA256_DISPATCH
+#            endif
 #        endif
 #    endif
 
@@ -183,6 +208,9 @@ int slhdsa_verify_detached_ctx(const uint8_t *sig,
 #            include <arm_neon.h>
 #        endif
 #    elif defined(SLHDSA_SHA256_X86_64)
+#        if defined(SLHDSA_SHA256_DISPATCH) && !defined(__clang__) && defined(_MSC_VER)
+#            include <intrin.h>
+#        endif
 #        include <immintrin.h>
 #    endif
 
@@ -322,6 +350,14 @@ static const uint32_t slhdsa_sha256_k[64] = {
 
 #        if defined(SLHDSA_SHA256_ARM64)
 
+#            ifdef __clang__
+#                pragma clang attribute push(__attribute__((target("neon,sha2"))), \
+                                             apply_to = function)
+#            elif defined(__GNUC__)
+#                pragma GCC push_options
+#                pragma GCC target("+crypto")
+#            endif
+
 #            define SLHDSA_ARM_SHA256_QUAD(s0, s1, m, kptr)           \
                 do {                                                  \
                     uint32x4_t t0_ = vaddq_u32((m), vld1q_u32(kptr)); \
@@ -336,7 +372,7 @@ static const uint32_t slhdsa_sha256_k[64] = {
                 } while (0)
 
 SLHDSA_NOINLINE void
-slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
+slhdsa_sha256_transform_hw(uint32_t state[8], const uint8_t block[64])
 {
     uint32x4_t s0, s1, s0_save, s1_save;
     uint32x4_t m0, m1, m2, m3;
@@ -389,8 +425,21 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
 
 #            undef SLHDSA_ARM_SHA256_SCHED
 #            undef SLHDSA_ARM_SHA256_QUAD
+#            ifdef __clang__
+#                pragma clang attribute pop
+#            elif defined(__GNUC__)
+#                pragma GCC pop_options
+#            endif
 
 #        elif defined(SLHDSA_SHA256_X86_64)
+
+#            ifdef __clang__
+#                pragma clang attribute push(__attribute__((target("sha,ssse3"))), \
+                                             apply_to = function)
+#            elif defined(__GNUC__)
+#                pragma GCC push_options
+#                pragma GCC target("sha,ssse3")
+#            endif
 
 #            define SLHDSA_X86_SHA256_QUAD(abef, cdgh, m, kptr)          \
                 do {                                                     \
@@ -410,7 +459,7 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
                 } while (0)
 
 SLHDSA_NOINLINE void
-slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
+slhdsa_sha256_transform_hw(uint32_t state[8], const uint8_t block[64])
 {
     const __m128i bswap = _mm_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3);
     __m128i       s0, s1, abef, cdgh, abef_save, cdgh_save;
@@ -476,8 +525,16 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
 
 #            undef SLHDSA_X86_SHA256_SCHED
 #            undef SLHDSA_X86_SHA256_QUAD
+#            ifdef __clang__
+#                pragma clang attribute pop
+#            elif defined(__GNUC__)
+#                pragma GCC pop_options
+#            endif
 
-#        else
+#        endif
+
+#        if (!defined(SLHDSA_SHA256_ARM64) && !defined(SLHDSA_SHA256_X86_64)) || \
+            defined(SLHDSA_SHA256_DISPATCH)
 
 #            define SLHDSA_ROTR32(x, b) (((x) >> (b)) | ((x) << (32U - (b))))
 #            define SLHDSA_S0(x) \
@@ -496,7 +553,7 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
                 ((w0) += SLHDSA_s1(w14) + (w9) + SLHDSA_s0(w1))
 
 SLHDSA_NOINLINE void
-slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
+slhdsa_sha256_transform_portable(uint32_t state[8], const uint8_t block[64])
 {
     uint32_t     w0, w1, w2, w3, w4, w5, w6, w7;
     uint32_t     w8, w9, w10, w11, w12, w13, w14, w15;
@@ -585,6 +642,65 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
 #            undef SLHDSA_S0
 #            undef SLHDSA_ROTR32
 
+#        endif
+
+#        if defined(SLHDSA_SHA256_DISPATCH)
+
+static int slhdsa_sha256_hw = -1;
+
+#            ifdef SLHDSA_SHA256_X86_64
+static uint32_t
+slhdsa_cpuid(uint32_t leaf, unsigned int reg)
+{
+    uint32_t r[4];
+
+#                if !defined(__clang__) && defined(_MSC_VER)
+    __cpuidex((int *) r, (int) leaf, 0);
+#                else
+    __asm__ __volatile__("cpuid"
+                         : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3])
+                         : "0"(leaf), "2"(0U));
+#                endif
+    return r[reg];
+}
+#            endif
+
+SLHDSA_NOINLINE int
+slhdsa_sha256_detect(void)
+{
+    if (slhdsa_sha256_hw >= 0) {
+        return slhdsa_sha256_hw;
+    }
+#            if defined(SLHDSA_SHA256_X86_64)
+    /* SSSE3 and SHA */
+    slhdsa_sha256_hw = slhdsa_cpuid(0U, 0U) >= 7U &&
+                       ((slhdsa_cpuid(1U, 2U) >> 9) & (slhdsa_cpuid(7U, 1U) >> 29) & 1U) != 0U;
+#            else
+    /* HWCAP_SHA2 */
+    slhdsa_sha256_hw = (getauxval(AT_HWCAP) & (1UL << 6)) != 0U;
+#            endif
+    return slhdsa_sha256_hw;
+}
+
+SLHDSA_NOINLINE void
+slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
+{
+    int hw = slhdsa_sha256_hw;
+
+    if (hw < 0) {
+        hw = slhdsa_sha256_detect();
+    }
+    if (hw == 1) {
+        slhdsa_sha256_transform_hw(state, block);
+    } else {
+        slhdsa_sha256_transform_portable(state, block);
+    }
+}
+
+#        elif defined(SLHDSA_SHA256_ARM64) || defined(SLHDSA_SHA256_X86_64)
+#            define slhdsa_sha256_transform slhdsa_sha256_transform_hw
+#        else
+#            define slhdsa_sha256_transform slhdsa_sha256_transform_portable
 #        endif
 
 static void
@@ -1142,6 +1258,14 @@ slhdsa_verify_core(const uint8_t  sig[slhdsa_BYTES],
     }
 
     return slhdsa_ct_verify(node, pk + SLHDSA_N, SLHDSA_N);
+}
+
+void
+slhdsa_init(void)
+{
+#    ifdef SLHDSA_SHA256_DISPATCH
+    slhdsa_sha256_detect();
+#    endif
 }
 
 int

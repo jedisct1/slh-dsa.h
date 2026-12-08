@@ -32,7 +32,15 @@ In one C or C++ source file, define `SLHDSA_IMPLEMENTATION` before including `sl
 
 And you're done :)
 
-To force a specific SHA-256 backend at compile time (for testing or on compilers such as MSVC that do not predefine SHA target macros), define `SLHDSA_SHA256_PORTABLE`, `SLHDSA_SHA256_ARM64`, or `SLHDSA_SHA256_X86_64` alongside `SLHDSA_IMPLEMENTATION`.
+SHA-256 uses the CPU's SHA instructions when both the CPU and the compiler support them.
+No special compiler flags are needed.
+
+Multithreaded programs should call `slhdsa_init()` once before starting threads.
+
+To force a specific SHA-256 backend, define `SLHDSA_SHA256_PORTABLE`, `SLHDSA_SHA256_ARM64`, or `SLHDSA_SHA256_X86_64` alongside `SLHDSA_IMPLEMENTATION`.
+The last two skip the CPU check, so the program will crash on CPUs without these instructions.
+
+A backend must be forced in SGX enclaves, and in AArch64 Linux programs that don't use the C library.
 
 ## Using your own SHA-256 implementation
 
