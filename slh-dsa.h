@@ -182,7 +182,8 @@ slhdsa_load32_be(const uint8_t src[4])
 #            if !defined(__clang__) && defined(_MSC_VER) && _MSC_VER >= 1920
 #                define SLHDSA_CAN_SHA256_ARM64
 #            elif defined(__ARM_NEON) && defined(__has_include) &&                    \
-                ((defined(__clang__) && __clang_major__ >= 16) ||                     \
+                ((defined(__clang__) &&                                               \
+                  __clang_major__ >= (defined(__apple_build_version__) ? 15 : 16)) || \
                  (!defined(__clang__) && !defined(__NVCOMPILER) && !defined(__PGI) && \
                   defined(__GNUC__) && __GNUC__ >= 6))
 #                if __has_include(<arm_neon.h>)
@@ -215,7 +216,7 @@ slhdsa_load32_be(const uint8_t src[4])
 #    if defined(SLHDSA_SHA256_ARM64)
 #        ifndef SLHDSA_CAN_SHA256_ARM64
 #            error \
-                "SLHDSA_SHA256_ARM64 needs little-endian AArch64 and GCC 6, Clang 16 or MSVC 2019 or later."
+                "SLHDSA_SHA256_ARM64 needs little-endian AArch64 and GCC 6, Clang 16, Apple Clang 15 or MSVC 2019 or later."
 #        endif
 #    elif defined(SLHDSA_SHA256_X86_64)
 #        ifndef SLHDSA_CAN_SHA256_X86_64
@@ -586,6 +587,14 @@ slhdsa_sha256_transform_portable(uint32_t state[8], const uint8_t block[64])
 
 static int slhdsa_sha256_hw = -1;
 
+#            ifdef __ATOMIC_RELAXED
+#                define SLHDSA_HW_GET()  __atomic_load_n(&slhdsa_sha256_hw, __ATOMIC_RELAXED)
+#                define SLHDSA_HW_SET(v) __atomic_store_n(&slhdsa_sha256_hw, (v), __ATOMIC_RELAXED)
+#            else
+#                define SLHDSA_HW_GET()  slhdsa_sha256_hw
+#                define SLHDSA_HW_SET(v) (slhdsa_sha256_hw = (v))
+#            endif
+
 #            ifdef SLHDSA_SHA256_X86_64
 static uint32_t
 slhdsa_cpuid(uint32_t leaf, unsigned int reg)
@@ -606,23 +615,26 @@ slhdsa_cpuid(uint32_t leaf, unsigned int reg)
 SLHDSA_NOINLINE int
 slhdsa_sha256_detect(void)
 {
-    if (slhdsa_sha256_hw >= 0) {
-        return slhdsa_sha256_hw;
+    int hw = SLHDSA_HW_GET();
+
+    if (hw >= 0) {
+        return hw;
     }
 #            if defined(SLHDSA_SHA256_X86_64)
     /* SSSE3 and SHA */
-    slhdsa_sha256_hw = slhdsa_cpuid(0U, 0U) >= 7U &&
-                       ((slhdsa_cpuid(1U, 2U) >> 9) & (slhdsa_cpuid(7U, 1U) >> 29) & 1U) != 0U;
+    hw = slhdsa_cpuid(0U, 0U) >= 7U &&
+         ((slhdsa_cpuid(1U, 2U) >> 9) & (slhdsa_cpuid(7U, 1U) >> 29) & 1U) != 0U;
 #            else
-    slhdsa_sha256_hw = (getauxval(AT_HWCAP) & (1UL << 6)) != 0U; /* HWCAP_SHA2 */
+    hw = (getauxval(AT_HWCAP) & (1UL << 6)) != 0U; /* HWCAP_SHA2 */
 #            endif
-    return slhdsa_sha256_hw;
+    SLHDSA_HW_SET(hw);
+    return hw;
 }
 
 SLHDSA_NOINLINE void
 slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
 {
-    int hw = slhdsa_sha256_hw;
+    int hw = SLHDSA_HW_GET();
 
     if (hw < 0) {
         hw = slhdsa_sha256_detect();
@@ -633,6 +645,9 @@ slhdsa_sha256_transform(uint32_t state[8], const uint8_t block[64])
         slhdsa_sha256_transform_portable(state, block);
     }
 }
+
+#            undef SLHDSA_HW_SET
+#            undef SLHDSA_HW_GET
 
 #        elif defined(SLHDSA_SHA256_ARM64) || defined(SLHDSA_SHA256_X86_64)
 #            define slhdsa_sha256_transform slhdsa_sha256_transform_hw
@@ -1288,7 +1303,7 @@ slhdsa_seed_keypair(uint8_t       pk[slhdsa_PUBLICKEYBYTES],
     slhdsa_adrs_set_layer_tree(adrs, (uint8_t) (SLHDSA_D - 1U), 0U);
     slhdsa_treehash(root, NULL, &hctx, seed, adrs, 0U, 0U, 0);
 
-    memcpy(sk, seed, slhdsa_SEEDBYTES);
+    memmove(sk, seed, slhdsa_SEEDBYTES);
     memcpy(sk + slhdsa_SEEDBYTES, root, SLHDSA_N);
     slhdsa_sk_to_pk(pk, sk);
     return 0;
@@ -1300,7 +1315,7 @@ slhdsa_sk_to_pk(uint8_t pk[slhdsa_PUBLICKEYBYTES], const uint8_t sk[slhdsa_SECRE
     if (pk == NULL || sk == NULL) {
         return;
     }
-    memcpy(pk, sk + 2U * SLHDSA_N, slhdsa_PUBLICKEYBYTES);
+    memmove(pk, sk + 2U * SLHDSA_N, slhdsa_PUBLICKEYBYTES);
 }
 
 int
